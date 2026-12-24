@@ -16,7 +16,7 @@ from .errors import SplitclipError
 from .formats import CHOICES, resolve
 from .ingest import ingest
 from .media import probe
-from .render import render
+from .render import check_outputs, render
 from .skill import install_skill, skill_text
 from .spec import SpecError, check_sources, load_spec
 from .speech import MODEL_ENV
@@ -75,6 +75,8 @@ def _render(args: argparse.Namespace) -> int:
     ratios = list(dict.fromkeys(resolve(name) for name in args.formats)) or [spec.format]
     # One shape keeps the plain name, so existing scripts find their file.
     names = [f"{spec.id}-{r.replace(':', 'x')}" for r in ratios] if len(ratios) > 1 else [spec.id]
+    for name in names:  # check every shape before the first one is written
+        check_outputs(spec, args.out, name)
     results = [render(spec, args.out, _log, r, n) for r, n in zip(ratios, names, strict=True)]
     if len(results) == 1:
         _emit(results[0], args.json, _files(results[0]))

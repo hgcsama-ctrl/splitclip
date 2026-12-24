@@ -12,6 +12,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import fonts, overlay, srt
+from .errors import SplitclipError
 from .formats import SIZES
 from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run
 from .spec import FPS, Box, Shot, Spec, check_sources
@@ -210,21 +211,37 @@ def contact_sheet(video: Path, times: list[float], out: Path, tile: tuple[int, i
     sheet.save(out, quality=88)
 
 
+def _outputs(out_dir: Path, name: str) -> dict[str, Path]:
+    return {
+        "video": out_dir / f"{name}.mp4",
+        "srt": out_dir / f"{name}.srt",
+        "cover": out_dir / f"{name}.cover.jpg",
+        "sheet": out_dir / f"{name}.sheet.jpg",
+    }
+
+
+def check_outputs(spec: Spec, out_dir: Path, name: str) -> None:
+    """Refuse to write over a source video, even through a link or another spelling of its path."""
+    sources = [src for src in dict.fromkeys(shot.src for shot in spec.shots) if src.exists()]
+    for out in _outputs(out_dir, name).values():
+        for src in sources:
+            if out.exists() and out.samefile(src):
+                raise SplitclipError(
+                    f"{out} would overwrite the source video {src}. "
+                    "Choose another output folder or change the spec's `id`."
+                )
+
+
 def render(
     spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None, ratio: str = "", name: str = ""
 ) -> RenderResult:
     """Render a spec. `ratio` and `name` override the shape and the file name."""
     canvas = Canvas.of(ratio or spec.format)
     name = name or spec.id
+    check_outputs(spec, out_dir, name)
     infos = check_sources(spec, probe)
     out_dir.mkdir(parents=True, exist_ok=True)
-    result = RenderResult(
-        video=out_dir / f"{name}.mp4",
-        srt=out_dir / f"{name}.srt",
-        cover=out_dir / f"{name}.cover.jpg",
-        sheet=out_dir / f"{name}.sheet.jpg",
-        duration=spec.duration,
-    )
+    result = RenderResult(**_outputs(out_dir, name), duration=spec.duration)
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         work = Path(tmp)
         names = []

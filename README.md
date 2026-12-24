@@ -2,13 +2,13 @@
 
 **Turn long videos into 9:16 clips with bilingual subtitles, from one JSON file.**
 
-English | [简体中文](README.zh-CN.md)
+English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/README.zh-CN.md)
 
 [![CI](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml/badge.svg)](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
 
-<img src="docs/assets/demo.gif" width="270" alt="A vertical clip: streamer camera on top, Chinese and English subtitles in the middle, the screen below">
+<img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/demo.gif" width="270" alt="A vertical clip: streamer camera on top, Chinese and English subtitles in the middle, the screen below">
 
 You write (or your coding agent writes) which seconds to keep and what the subtitles say. splitclip does the cutting, cropping, subtitles, loudness, cover and checks on your own machine.
 
@@ -87,11 +87,11 @@ Two layouts are available, and one clip can mix them:
 | `split` (default) | Camera on top, subtitles in the middle, screen below | Streams, tutorials, reactions |
 | `fit` | The whole frame, subtitles underneath | Interviews, films, anything you don't want to crop |
 
-All fields are in the [spec reference](docs/spec.md). For autocomplete in your editor, point `$schema` at [`docs/spec.schema.json`](docs/spec.schema.json).
+All fields are in the [spec reference](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.md). For autocomplete in your editor, point `$schema` at [`docs/spec.schema.json`](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.schema.json).
 
 ## Use it with a coding agent
 
-[`skills/splitclip`](skills/splitclip/SKILL.md) teaches Claude Code and other agents that support skills the whole workflow. For Claude Code:
+[`skills/splitclip`](https://github.com/hgcsama-ctrl/splitclip/blob/main/skills/splitclip/SKILL.md) teaches Claude Code and other agents that support skills the whole workflow. For Claude Code:
 
 ```bash
 git clone https://github.com/hgcsama-ctrl/splitclip
@@ -112,8 +112,8 @@ Use videos you own or have permission to use. Credit the creator, and follow the
 
 ## Contributing
 
-Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup and tests.
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](https://github.com/hgcsama-ctrl/splitclip/blob/main/CONTRIBUTING.md) covers setup and tests.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)

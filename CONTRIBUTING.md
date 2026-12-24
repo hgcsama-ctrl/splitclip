@@ -43,3 +43,10 @@ Don't commit footage, music, sound effects, emotes or fonts you don't own. Tests
 | `audit.py` | Check finished clips and the local setup |
 | `demo.py` | Draw the sample video |
 | `cli.py` | Commands and output |
+
+## Releasing (maintainer)
+
+1. Set the new version in `src/splitclip/__init__.py` and date its section in `CHANGELOG.md`. Merge to `main`.
+2. Publish a GitHub release with the tag `v<version>`. The Release workflow builds the package and uploads it to PyPI.
+
+Links in `README.md` must be absolute, because PyPI shows the same file.

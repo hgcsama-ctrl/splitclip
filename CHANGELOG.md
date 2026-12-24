@@ -2,7 +2,7 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
-## Unreleased
+## 0.2.2 - 2026-12-25
 
 - `render` stops with an error, before writing anything, when an output file would overwrite a source video.
 

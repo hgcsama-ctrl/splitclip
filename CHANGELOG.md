@@ -2,6 +2,10 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## Unreleased
+
+- `render --for` accepts platform names in any case, such as `Bilibili`.
+
 ## 0.2.0 - 2026-12-25
 
 - **An editor.** Run `splitclip` with no arguments, or `splitclip talk.mp4`, and cut in your browser: mark parts, fix subtitles, drag the camera and screen boxes, export. English and Chinese. It only listens on your own computer.

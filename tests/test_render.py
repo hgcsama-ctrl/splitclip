@@ -5,7 +5,7 @@ import pytest
 
 from splitclip import overlay
 from splitclip.audit import audit
-from splitclip.cli import main
+from splitclip.cli import build_parser, main
 from splitclip.errors import SplitclipError
 from splitclip.formats import SIZES
 from splitclip.media import MediaInfo, _probe_with_ffmpeg, probe, require
@@ -115,6 +115,11 @@ def test_one_spec_renders_for_other_platforms(demo_dir, tmp_path, name, size):
     info = probe(tmp_path / "demo.mp4")
     assert (info.width, info.height) == size
     assert audit(tmp_path / "demo.mp4").problems == []
+
+
+def test_platform_names_work_in_any_case():
+    args = build_parser().parse_args(["render", "demo.json", "--for", "Bilibili", "--for", "TikTok"])
+    assert args.formats == ["bilibili", "tiktok"]
 
 
 @pytest.mark.ffmpeg

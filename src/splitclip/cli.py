@@ -160,7 +160,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
     base(p)
     p.add_argument(
-        "--for", dest="formats", action="append", default=[], metavar="PLATFORM", choices=CHOICES,
+        "--for", dest="formats", action="append", default=[], metavar="PLATFORM", type=str.lower, choices=CHOICES,
         help="shape to make, by platform or ratio; repeat it for several. One of: " + ", ".join(CHOICES),
     )  # fmt: skip
 

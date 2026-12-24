@@ -129,6 +129,8 @@ Bug reports and pull requests are welcome. [CONTRIBUTING.md](https://github.com/
 
 splitclip is free, open source and maintained by one person. If it saved you an evening of editing, you can [buy me a coffee ☕](https://buymeacoffee.com/hgcsama). Starring the repo or reporting a bug helps too.
 
+Also by the same maker: [xqcworld.com](https://xqcworld.com), an unofficial fan archive of the games xQc makes with AI.
+
 ## License
 
 [MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)

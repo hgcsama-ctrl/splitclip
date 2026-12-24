@@ -129,6 +129,8 @@ splitclip audit out/talk-9x16.mp4            # 有问题时退出码为 1
 
 splitclip 免费开源，由一个人维护。如果它帮你省下了一晚上的剪辑时间，欢迎[请我喝杯咖啡 ☕](https://buymeacoffee.com/hgcsama)。点个 star 或提个 bug 也是很大的帮助。
 
+同一作者的另一个项目：[xqcworld.com](https://xqcworld.com/zh)，记录 xQc 用 AI 做游戏的非官方粉丝站。
+
 ## 许可证
 
 [MIT](LICENSE)

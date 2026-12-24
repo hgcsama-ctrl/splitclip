@@ -2,7 +2,7 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
-## Unreleased
+## 0.2.1 - 2026-12-25
 
 - `render --for` accepts platform names in any case, such as `Bilibili`.
 

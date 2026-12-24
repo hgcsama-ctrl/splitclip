@@ -4,7 +4,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 ## 0.3.0 - 2026-12-25
 
-- **Agents read far less.** `splitclip brief` prints one compact transcript and one picture, and `splitclip cut` turns a few lines of answer into finished clips.
+- **Agents read far less.** `splitclip brief` prints one compact transcript and one picture, and `splitclip cut` turns a few lines of answer into finished clips. The same job costs about half as much: see `docs/benchmark.md`.
 - **The editor** saves as you type and tells you when it can't, has undo, times for every line, zoom, and buttons to stop a job or delete a project. It reads subtitle files in more encodings. Its messages are translated.
 - **More recordings work**: HDR and rotated phone videos, several audio tracks, uneven frame rates, stretched pixels, cover art, unknown lengths and long files. A vertical video now fills a vertical clip.
 - **More languages**: Korean, Thai and others get a font that can draw them. Text that would come out wrong stops with an explanation.

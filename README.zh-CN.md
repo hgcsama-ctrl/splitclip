@@ -93,6 +93,16 @@ Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 
 
 然后直接说：「把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。」
 
+**专门为省 token 设计。** 听写、剪辑、检查都在你的电脑上完成，Agent 只读一份精简文字稿和一两张图，再回答几行字。同一个任务（剪一条 25 秒的片子，出两种尺寸），改进前后对比：
+
+| 模型 | 0.2 版花费 | 0.3 版花费 | |
+| --- | --- | --- | --- |
+| Claude Opus 5.6 | $0.40 | $0.20 | −49% |
+| Claude Sonnet 5.6 | $0.22 | $0.10 | −54% |
+| Claude Haiku 5.5 | $0.017 | $0.007 | −58% |
+
+每格是两次的平均值，[测法和原始数据](docs/benchmark.md)（英文）。
+
 **Orca：** 这个仓库同时是一个 [Orca](https://github.com/stablyai/orca) 插件。在 Settings → Plugins 里用 `https://github.com/hgcsama-ctrl/splitclip` 安装，侧边面板可以启动编辑器，也可以把活交给 Agent。
 
 ## 在命令行里用

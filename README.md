@@ -93,6 +93,16 @@ In Claude Code you can also use `/plugin marketplace add hgcsama-ctrl/splitclip`
 
 Then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
 
+**It is made to use few tokens.** splitclip does the listening, cutting and checking on your computer. The agent reads a compact transcript and one or two pictures, then answers in a few lines. The same job, a 25 second clip in two shapes, before and after this was added:
+
+| Model | Cost with 0.2 | Cost with 0.3 | |
+| --- | --- | --- | --- |
+| Claude Opus 5.6 | $0.40 | $0.20 | −49% |
+| Claude Sonnet 5.6 | $0.22 | $0.10 | −54% |
+| Claude Haiku 5.5 | $0.017 | $0.007 | −58% |
+
+Average of two runs each. [Method and raw numbers](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/benchmark.md).
+
 **Orca:** the repository is also an [Orca](https://github.com/stablyai/orca) plugin. Install it from `https://github.com/hgcsama-ctrl/splitclip` in Settings → Plugins. Its panel starts the editor or hands the job to an agent.
 
 ## Use it from the command line

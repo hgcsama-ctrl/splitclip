@@ -50,6 +50,7 @@
 | 现象 | 怎么办 |
 | --- | --- |
 | 提示找不到 `uvx` | 新开一个终端窗口，旧窗口还不认识刚装好的 uv。 |
+| 浏览器没有打开 | 把终端里 splitclip is open at 后面的地址复制到浏览器。 |
 | 语音模型下载失败 | 多半是打不开 huggingface.co。在同一个终端里设置镜像，再重新启动 splitclip。macOS、Linux：`export HF_ENDPOINT=https://hf-mirror.com`；PowerShell：`$env:HF_ENDPOINT = "https://hf-mirror.com"`。这是第三方镜像，也可以换成你信任的其他地址。 |
 | 字幕错得很多 | 把视频语言从「自动识别语言」改成具体的语言。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。 |
 | 提示 No Chinese-capable font found | 安装 Noto Sans CJK，或者把 `SPLITCLIP_FONT` 设成一个字体文件。 |
@@ -91,7 +92,7 @@ uvx --python 3.12 --from "splitclip[all]" splitclip skill --install
 
 Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 `/plugin install splitclip@splitclip`。
 
-然后直接说：「把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。」
+在放视频的文件夹里打开你的 Agent，直接说：「把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。」
 
 **专门为省 token 设计。** 听写、剪辑、检查都在你的电脑上完成，Agent 只读一份精简文字稿和一两张图，再回答几行字。同一个任务（剪一条 25 秒的片子，出两种尺寸），改进前后对比：
 
@@ -103,7 +104,7 @@ Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 
 
 每格是两次的平均值，[测法和原始数据](docs/benchmark.md)（英文）。
 
-**Orca：** 这个仓库同时是一个 [Orca](https://github.com/stablyai/orca) 插件。在 Settings → Plugins 里用 `https://github.com/hgcsama-ctrl/splitclip` 安装，侧边面板可以启动编辑器，也可以把活交给 Agent。
+**Orca：** 这个仓库同时是一个 [Orca](https://github.com/stablyai/orca) 插件。在「设置 → 插件 → 添加插件 → 从 Git URL…」里填 `https://github.com/hgcsama-ctrl/splitclip`，侧边面板可以启动编辑器，也可以把活交给 Agent。
 
 ## 在命令行里用
 

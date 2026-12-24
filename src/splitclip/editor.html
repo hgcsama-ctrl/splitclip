@@ -131,7 +131,7 @@ code{background:var(--bg);padding:1px 5px;border-radius:5px;overflow-wrap:anywhe
 const T={
 en:{title:'Turn a long video into a short clip',subtitle:'Everything happens on this computer. Nothing is uploaded.',pick:'Choose a video',drophere:'or drop a file here',demo:'No video at hand? Try the sample',link:'Or paste a video link',get:'Get video',recent:'Recent',newvideo:'New video',
 linkok:'Only use videos you own or have permission to use.',linkno:'Links need one more package. Close splitclip and run: ',
-s1:'Pick the part to keep',s1help:'Play to the good part, then press “Start here” and “End here”. Keys: space plays, I and O set start and end, arrows move.',toggle:'Play or pause',setin:'Start here (I)',setout:'End here (O)',playclip:'Play the clip',addseg:'+ Add another part',total:'Clip length',long:'over 90 s, long for a short clip',remove:'Remove',
+s1:'Pick the part to keep',s1help:'Play to the good part, then press “Start here” and “End here”. Keys: space plays, I and O set start and end, arrows move. To skip something, end this part before it and add another one after it.',toggle:'Play or pause',setin:'Start here (I)',setout:'End here (O)',playclip:'Play the clip',addseg:'+ Add another part',total:'Clip length',long:'over 90 s, long for a short clip',remove:'Remove',
 s2:'Choose the picture',fit:'Whole picture',split:'Camera above, screen below',fithelp:'Nothing is cropped. Works for any video.',splithelp:'Drag the two boxes on the video: orange around the face, blue around the screen. Wide 16:9 exports show the whole picture instead.',cam:'Camera',scr:'Screen',
 s3:'Subtitles',listen:'Make subtitles',again:'Make them again',ai:'Translate or find highlights with AI',loadsrt:'Load .srt',swap:'Show the translation as the big line',addcue:'+ Add a line here',nospeech:'Automatic subtitles need one more package. Close splitclip and run: ',firsttime:'The first time downloads a speech model (about 500 MB). A 10 minute video takes a few minutes.',nosound:'This video has no sound. You can still type lines or load an .srt file.',replace:'This replaces all current lines. Continue?',text:'Text',translation:'Translation',color:'Color',normal:'White',gold:'Gold',red:'Red',auto:'Detect language',
 s4:'Export',export:'Export',reveal:'Open folder',download:'Download',srt:'Subtitles',cover:'Cover',passed:'Checked: no problems found',working:'Working…',saved:'Files are in',
@@ -140,7 +140,7 @@ ai1:'Copy this prompt into any AI chat you use, such as Claude, ChatGPT or DeepS
 preview:'Your browser can’t play this format. Making a copy it can play…',lost:'splitclip has stopped. Start it again from the terminal.',uploading:'Opening',noformat:'Choose at least one platform.'},
 zh:{title:'把长视频剪成短视频',subtitle:'全程在你自己的电脑上处理，不会上传到任何地方。',pick:'选择视频',drophere:'也可以把文件拖到这里',demo:'手边没有视频？先用示例试试',link:'或者粘贴视频链接',get:'获取视频',recent:'最近的项目',newvideo:'换个视频',
 linkok:'请只使用自己的或已获授权的视频。',linkno:'打开链接还需要装一个组件。先关掉 splitclip，再运行：',
-s1:'选要保留的片段',s1help:'播放到精彩的地方，点「从这里开始」和「到这里结束」。快捷键：空格播放，I 开始，O 结束，左右方向键微调。',toggle:'播放或暂停',setin:'从这里开始 (I)',setout:'到这里结束 (O)',playclip:'播放成片',addseg:'+ 再加一段',total:'成片时长',long:'超过 90 秒，对短视频来说偏长',remove:'删除',
+s1:'选要保留的片段',s1help:'播放到精彩的地方，点「从这里开始」和「到这里结束」。快捷键：空格播放，I 开始，O 结束，左右方向键微调。想跳过一截：在它前面点「到这里结束」，播到它后面再点「再加一段」。',toggle:'播放或暂停',setin:'从这里开始 (I)',setout:'到这里结束 (O)',playclip:'播放成片',addseg:'+ 再加一段',total:'成片时长',long:'超过 90 秒，对短视频来说偏长',remove:'删除',
 s2:'选画面样式',fit:'完整画面',split:'上面人脸，下面屏幕',fithelp:'不裁画面，什么视频都能用。',splithelp:'拖动视频上的两个框：橙色框住人脸，蓝色框住屏幕。导出 16:9 横屏时会自动用完整画面。',cam:'人脸',scr:'屏幕',
 s3:'字幕',listen:'自动生成字幕',again:'重新生成',ai:'让 AI 翻译 / 挑片段',loadsrt:'导入 .srt',swap:'译文用大字放在上面',addcue:'+ 在当前位置加一句',nospeech:'自动字幕还需要装一个组件。先关掉 splitclip，再运行：',firsttime:'第一次会下载语音模型（约 500 MB）。10 分钟的视频大约要等几分钟。',nosound:'这个视频没有声音。你仍然可以手动加字幕，或导入 .srt。',replace:'现有字幕会全部被替换，继续吗？',text:'字幕',translation:'译文',color:'颜色',normal:'白色',gold:'金色',red:'红色',auto:'自动识别语言',
 s4:'导出',export:'导出',reveal:'打开文件夹',download:'下载视频',srt:'字幕文件',cover:'封面',passed:'已检查，没有发现问题',working:'处理中…',saved:'文件保存在',
@@ -166,7 +166,7 @@ const r2=v=>Math.round(v*100)/100
 const SAID=[[/^waiting for another job/,'前面还有任务在跑，正在排队…'],[/^listening (\d+)%/,'正在听写 $1%'],[/^listening/,'正在准备听写（第一次会下载模型，约 500 MB）…'],[/^downloading/,'正在下载…'],[/^making a preview.*/,'正在转一份能播放的预览…'],
   [/\[(\d+)\/(\d+)\].*/,'正在渲染第 $1 段，共 $2 段'],[/joining shots/,'正在合成'],[/checking the result/,'正在检查成片'],
   [/^black picture from (.+) to (.+)/,'$1 到 $2 画面是黑的'],[/^frozen picture from (.+) to (.+)/,'$1 到 $2 画面不动（如果原片如此可以忽略）'],[/^silence from (.+) to (.+)/,'$1 到 $2 没有声音'],[/^loudness is (\S+) LUFS.*/,'音量不合适（$1 LUFS）'],[/^no audio track/,'没有声音'],[/^subtitles overlap at (.+)/,'$1 处字幕重叠'],[/^subtitle at (.+) runs past.*/,'$1 处的字幕超出了视频结尾'],[/^picture is only (\S+),.*/,'画面只有 $1，手机上会糊'],
-  [/^Could not load the speech model[\s\S]*/,'语音模型没有下载成功。如果打不开 huggingface.co，先关掉 splitclip，设置镜像后再启动：\nexport HF_ENDPOINT=https://你的镜像地址（Windows：$env:HF_ENDPOINT="https://你的镜像地址"）'],
+  [/^Could not load the speech model[\s\S]*/,'语音模型没有下载成功。如果打不开 huggingface.co，先关掉 splitclip，在同一个终端里先运行下面这行，再启动：\nMac、Linux：export HF_ENDPOINT=https://hf-mirror.com\nWindows：$env:HF_ENDPOINT="https://hf-mirror.com"\n（这是第三方镜像，也可以换成你信任的地址）'],
   [/^Still working on the previous step.*/,'上一步还没做完，请等一下。'],[/^This project was changed in another tab.*/,'这个项目在另一个标签页里改过了。刷新后会看到较新的版本。'],[/^No subtitles found in that file/,'这个文件里没有找到字幕。'],[/^Not enough free disk space.*/,'磁盘空间不够。'],[/^That is not a web link/,'这不是一个网页链接。'],[/^No video stream in .*/,'这个文件里没有视频画面。'],[/^ffm?p\w+ failed[\s\S]*(Invalid data|moov atom)[\s\S]*/,'打不开这个文件：它可能不是视频，或者已经损坏。'],[/^yt-dlp(\.exe)? failed[\s\S]*/,m=>'视频没有下载成功。这个网站可能需要登录，或者暂时不支持。\n'+m.split('\n').pop()],[/^Video not found: (.*)/,'找不到视频：$1'],
   [/Subtitle is too long to read on screen, split it up: (.*)/,'这句字幕太长，放不下，请拆成两句：$1'],[/^Invalid spec:\s*/,''],[/^Open splitclip again from the terminal.*/,'请回到终端重新启动 splitclip，用新的链接打开。'],[/^No project called .*/,'这个项目已经不在了。']]
 const tr=m=>{if(lang!=='zh'||!m)return m||'';for(const [a,b] of SAID)m=m.replace(a,b);return m}
@@ -508,7 +508,9 @@ function readAnswer(text){
   }
   return {cuts,lines}
 }
-$('ai').onclick=()=>{if(!P.cues.length)return say('speechstatus',t('needcues'));$('target').value=/[\u4e00-\u9fff]/.test(P.cues.slice(0,20).map(c=>c.text).join(''))?'English':'Simplified Chinese';$('answer').value='';$('aierror').textContent=$('copied').textContent='';$('aidialog').showModal()}
+/* Parts that someone chose are not replaced by the AI's choice unless they ask for it. */
+const marked=()=>P.segments.length>1||P.segments[0].start>0||P.segments[0].end<r2(Math.min(P.duration,30))-.05||P.segments[0].end>30.05
+$('ai').onclick=()=>{if(!P.cues.length)return say('speechstatus',t('needcues'));$('target').value=/[\u4e00-\u9fff]/.test(P.cues.slice(0,20).map(c=>c.text).join(''))?'English':'Simplified Chinese';$('answer').value='';$('aierror').textContent=$('copied').textContent='';$(marked()?'aikeep':'aifind').checked=true;$('aidialog').showModal()}
 $('copy').onclick=async()=>{
   const text=prompt()
   try{await navigator.clipboard.writeText(text)}catch{const a=$('answer');a.value=text;a.select();document.execCommand('copy');a.value=''}

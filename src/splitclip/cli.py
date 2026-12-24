@@ -109,7 +109,11 @@ def _render(args: argparse.Namespace) -> int:
 
 def _ui(args: argparse.Namespace) -> int:
     def announce(url: str) -> None:
-        text = f"splitclip is open at {url}\nKeep this window open while you edit. Press Ctrl+C to stop."
+        text = (
+            f"splitclip is open at {url}\n"
+            "If no page appeared, copy that address into your browser.\n"
+            "Keep this window open while you edit. Press Ctrl+C to stop."
+        )
         print(json.dumps({"url": url}) if args.json else text, flush=True)
 
     app.serve(args.video, args.port, not args.no_browser, args.idle, announce)

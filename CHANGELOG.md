@@ -2,6 +2,11 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.3.1 - 2026-12-25
+
+- Asking an AI chat for a translation keeps the parts you already marked. Before, the AI's suggestion replaced them unless you changed the choice.
+- The editor explains how to skip something in the middle, and what to do when no page opens or the speech model can't be downloaded.
+
 ## 0.3.0 - 2026-12-25
 
 - **Agents read far less.** `splitclip brief` prints one compact transcript and one picture, and `splitclip cut` turns a few lines of answer into finished clips. The same job costs about half as much: see `docs/benchmark.md`.

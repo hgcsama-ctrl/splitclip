@@ -50,6 +50,7 @@ The editor opens in your browser. Choose a video, or press **Try the sample** to
 | What you see | What to do |
 | --- | --- |
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
+| No page opens | Copy the address after "splitclip is open at" from the terminal into your browser. |
 | The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
 | Subtitles are full of mistakes | Set the spoken language instead of "Detect language". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
@@ -91,7 +92,7 @@ uvx --python 3.12 --from "splitclip[all]" splitclip skill --install
 
 In Claude Code you can also use `/plugin marketplace add hgcsama-ctrl/splitclip`, then `/plugin install splitclip@splitclip`.
 
-Then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
+Open your agent in the folder with the video, then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
 
 **It is made to use few tokens.** splitclip does the listening, cutting and checking on your computer. The agent reads a compact transcript and one or two pictures, then answers in a few lines. The same job, a 25 second clip in two shapes, before and after this was added:
 
@@ -103,7 +104,7 @@ Then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyi
 
 Average of two runs each. [Method and raw numbers](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/benchmark.md).
 
-**Orca:** the repository is also an [Orca](https://github.com/stablyai/orca) plugin. Install it from `https://github.com/hgcsama-ctrl/splitclip` in Settings → Plugins. Its panel starts the editor or hands the job to an agent.
+**Orca:** the repository is also an [Orca](https://github.com/stablyai/orca) plugin. In Settings → Plugins, add a plugin from a Git URL and paste `https://github.com/hgcsama-ctrl/splitclip`. Its panel starts the editor or hands the job to an agent.
 
 ## Use it from the command line
 

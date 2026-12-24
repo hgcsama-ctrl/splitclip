@@ -1,0 +1,7 @@
+{
+  "name": "splitclip",
+  "owner": { "name": "hgcsama-ctrl" },
+  "plugins": [
+    { "name": "splitclip", "source": "./", "description": "Cut long videos into short clips with bilingual subtitles" }
+  ]
+}

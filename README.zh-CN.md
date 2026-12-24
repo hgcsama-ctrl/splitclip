@@ -1,6 +1,6 @@
 # splitclip
 
-**写一个 JSON 文件，把长视频剪成带双语字幕的 9:16 竖屏短片。**
+**在自己的电脑上，把长视频剪成带双语字幕的短视频。**
 
 [English](README.md) | 简体中文
 
@@ -11,54 +11,75 @@
 
 <img src="docs/assets/demo.gif" width="270" alt="竖屏短片：上面是主播镜头，中间是中英双语字幕，下面是屏幕画面">
 
-留哪几秒、字幕写什么，由你（或你的编程 Agent）决定。剪切、裁剪、烧字幕、统一响度、出封面和质检，都由 splitclip 在本机完成。
+挑片段、改字幕、选平台、导出。视频不离开你的电脑，不用注册，没有水印，也不需要 API key。
 
-- **随便哪个 ffmpeg 都能用。** 字幕用 Pillow 画，不需要带 libass 或 `drawtext` 的版本。Homebrew 默认的 ffmpeg 两个都没有。
-- **双语排版。** 主字幕加译文，支持说话人名字和重点变色。长句先缩小，再换行。
-- **字幕不漂移。** 每个剪切点都落在整帧上，`.srt` 和画面用同一套时间。
-- **适合 Agent 和脚本。** 输入一个 JSON，加 `--json` 得到机器可读的输出；校验会一次列出所有错误。
-- **能查出坏片。** `audit` 检查黑屏、画面定格、静音、响度异常和字幕重叠。
+<img src="docs/assets/editor.png" width="820" alt="编辑器：左边是视频和时间轴，右边是双语字幕和平台选择">
 
-## 快速开始
+## 从这里开始
 
-需要 Python 3.10 以上、ffmpeg 和一款中文字体（macOS 自带；Debian 或 Ubuntu 运行 `apt install ffmpeg fonts-noto-cjk`）。
+1. 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，一个免费小工具，其余的东西它会自动装好：
 
-```bash
-pip install splitclip
-splitclip doctor   # 检查 ffmpeg 和字体
-splitclip demo     # 画一段示例视频，并渲染出上面的短片
-```
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh                                      # macOS、Linux
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # Windows
+   ```
 
-打开 `splitclip-demo/demo.mp4` 看效果，改一改 `splitclip-demo/demo.json` 再渲染：
+2. 新开一个终端，启动 splitclip：
 
-```bash
-splitclip render splitclip-demo/demo.json -o splitclip-demo
-```
+   ```bash
+   uvx --python 3.12 "splitclip[all]"
+   ```
 
-## 剪你自己的视频
+浏览器会自动打开编辑器。选一个视频，或者先点**用示例试试**。第一次自动生成字幕会下载约 500 MB 的语音模型，之后可以离线使用。
 
-```bash
-# 1. 转写视频，生成一份初始 spec
-splitclip ingest talk.mp4 --model ggml-small.bin
+不需要自己装 ffmpeg。Linux 要装一款中文字体：`apt install fonts-noto-cjk`。如果访问不了 huggingface.co，启动前把 `HF_ENDPOINT` 设成可用的镜像地址。
 
-# 2. 编辑 clips/talk/spec.json：选镜头、改字幕、补译文
+## 能做什么
 
-# 3. 校验、渲染、质检
-splitclip validate clips/talk/spec.json
-splitclip render clips/talk/spec.json
-splitclip audit out/talk.mp4
-```
+- **自动字幕**，在本机识别视频里说的话。
+- **双语排版。** 主字幕加译文，重点变色。长句先缩小，再换行。
+- **让 AI 帮忙，不用 API key。** 把提示词复制给任何一个 AI 聊天工具，再把回答粘贴回来，译文和推荐片段就都有了。
+- **上面人脸、下面屏幕**，适合直播和教程；其他视频用完整画面。
+- **剪一次，出多种尺寸。** 可以同时导出给几个平台。
+- **自己检查成片。** 每次导出都会查黑屏、画面定格、静音、响度异常和字幕重叠。
 
-转写需要 [whisper.cpp](https://github.com/ggml-org/whisper.cpp)（`brew install whisper-cpp`）和一个 [ggml 模型](https://huggingface.co/ggerganov/whisper.cpp/tree/main)。不加 `--model` 也能生成 spec，只是没有字幕。装了 [yt-dlp](https://github.com/yt-dlp/yt-dlp) 的话，`ingest` 也接受网址。splitclip 不做翻译，`translation` 由你或 Agent 填写。
-
-`render` 会在 `out/` 里生成四个文件：
-
-| 文件 | 内容 |
+| 尺寸 | 适合 |
 | --- | --- |
-| `<id>.mp4` | 1080x1920、30 帧、H.264 + AAC，响度统一到约 -15 LUFS |
-| `<id>.srt` | 同一份字幕的独立文件 |
-| `<id>.cover.jpg` | 封面，取自 `cover_at` 那一帧 |
-| `<id>.sheet.jpg` | 四帧拼图，方便快速看一眼 |
+| 9:16 | 抖音、视频号、快手、TikTok、YouTube Shorts、Instagram Reels |
+| 3:4 | 小红书 |
+| 1:1 | Instagram |
+| 16:9 | B站、YouTube、X |
+
+支持 macOS、Windows 和 Linux，Python 3.10 以上。splitclip 只负责做出文件，发布由你自己来。
+
+## 让编程 Agent 来剪
+
+Claude Code、Codex、Gemini CLI、Cursor、OpenCode 等支持 skill 的 Agent 都能用，在 T3 Code 这类工具里运行它们也一样。装一次就行：
+
+```bash
+npx skills add hgcsama-ctrl/splitclip                             # 任何 Agent
+uvx --python 3.12 --from "splitclip[all]" splitclip skill --install   # 没有 Node 时用这条
+```
+
+Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 `/plugin install splitclip@splitclip`。
+
+然后直接说：「把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。」
+
+**Orca：** 这个仓库同时是一个 [Orca](https://github.com/stablyai/orca) 插件。在 Settings → Plugins 里用 `https://github.com/hgcsama-ctrl/splitclip` 安装，侧边面板可以启动编辑器，也可以把活交给 Agent。
+
+## 在命令行里用
+
+```bash
+pip install "splitclip[all]"
+splitclip ingest talk.mp4                    # 转写，生成 clips/talk/spec.json
+splitclip validate clips/talk/spec.json      # 一次列出所有错误
+splitclip render clips/talk/spec.json --for douyin --for bilibili
+splitclip audit out/talk-9x16.mp4            # 有问题时退出码为 1
+```
+
+每个命令都支持 `--json`。`render` 会在 `out/` 里生成视频、`.srt`、封面和预览图。剪切点都落在整帧上，拼多少段字幕都不会漂移。
+
+想用 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 代替自带的语音引擎，加 `--model ggml-small.bin`。
 
 ## Spec 格式
 
@@ -90,20 +111,9 @@ splitclip audit out/talk.mp4
 
 全部字段见 [spec 说明](docs/spec.md)（英文）。想在编辑器里自动补全，把 `$schema` 指向 [`docs/spec.schema.json`](docs/spec.schema.json)。
 
-## 配合编程 Agent 使用
-
-[`skills/splitclip`](skills/splitclip/SKILL.md) 把整套流程教给 Claude Code 等支持 skill 的 Agent。Claude Code 的装法：
-
-```bash
-git clone https://github.com/hgcsama-ctrl/splitclip
-cp -r splitclip/skills/splitclip ~/.claude/skills/
-```
-
-然后直接说「把 talk.mp4 剪成 40 秒、带中文字幕的短片」。
-
 ## 它不做什么
 
-- 不挑高光，也不翻译，这些由你或 Agent 决定。
+- 不会自己决定挑哪段、怎么翻译。这些由你，或你常用的 AI 聊天工具和 Agent 来定。
 - 不追踪人脸。每个镜头的裁剪框是固定的，由你设置。
 - 不登录平台，也不代发。
 

@@ -7,17 +7,18 @@ from splitclip import overlay
 from splitclip.audit import audit
 from splitclip.cli import main
 from splitclip.errors import SplitclipError
-from splitclip.media import probe
-from splitclip.render import CAM, W, aspect_crop
+from splitclip.formats import SIZES
+from splitclip.media import MediaInfo, _probe_with_ffmpeg, probe, require
+from splitclip.render import Canvas, aspect_crop
 from splitclip.spec import Sub
 
 
 @pytest.mark.parametrize("box", [(0, 734, 438, 346), (440, 60, 1200, 900), (100, 0, 200, 1000)])
 def test_aspect_crop_stays_inside_the_box_and_matches_the_panel(box):
-    x, y, w, h = aspect_crop(box, W, CAM.height)
+    x, y, w, h = aspect_crop(box, 1080, 856)
     assert box[0] <= x and x + w <= box[0] + box[2]
     assert box[1] <= y and y + h <= box[1] + box[3]
-    assert w / h == pytest.approx(W / CAM.height, rel=0.02)
+    assert w / h == pytest.approx(1080 / 856, rel=0.02)
 
 
 @pytest.mark.ffmpeg
@@ -61,7 +62,7 @@ def test_demo_renders_and_passes_the_audit(demo_dir, tmp_path, capsys):
 def test_silent_still_source(tmp_path):
     """No audio track, a still in the bottom panel, and an odd size."""
     src = tmp_path / "in.mp4"
-    cmd = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1278x718:r=25:d=3"]
+    cmd = [require("ffmpeg"), "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=s=1278x718:r=25:d=3"]
     subprocess.run([*cmd, "-pix_fmt", "yuv420p", str(src)], check=True)
     shot = {"start": 0.5, "end": 2.5, "cam_crop": [0, 0, 400, 300], "scr_crop": [100, 100, 900, 600]}
     spec = tmp_path / "s.json"
@@ -89,3 +90,36 @@ def test_errors_are_json_when_asked(tmp_path, capsys):
     assert main(["validate", str(bad), "--json"]) == 2
     assert json.loads(capsys.readouterr().out)["problems"]
     assert main(["validate", str(tmp_path / "missing.json")]) == 2
+
+
+def test_every_canvas_adds_up():
+    info = MediaInfo(1920, 1080, 1.0, True)
+    assert [(p.y, p.height) for p in Canvas.of("9:16").split()] == [(0, 856), (856, 180), (1036, 884)]
+    for ratio in SIZES:
+        canvas = Canvas.of(ratio)
+        cam, bar, screen = canvas.split()
+        assert cam.height + bar.height + screen.height == canvas.height
+        assert cam.height % 2 == screen.height % 2 == 0
+        for source in (info, MediaInfo(1080, 1920, 1.0, True), MediaInfo(640, 480, 1.0, True)):
+            w, h, top, subs = canvas.fit(source)
+            assert top >= 0 and top + h <= canvas.height and w <= canvas.width
+            assert subs.y + subs.height <= canvas.height
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.parametrize(
+    ("name", "size"), [("xiaohongshu", (1080, 1440)), ("bilibili", (1920, 1080)), ("1:1", (1080, 1080))]
+)
+def test_one_spec_renders_for_other_platforms(demo_dir, tmp_path, name, size):
+    assert main(["render", str(demo_dir / "demo.json"), "-o", str(tmp_path), "--for", name]) == 0
+    info = probe(tmp_path / "demo.mp4")
+    assert (info.width, info.height) == size
+    assert audit(tmp_path / "demo.mp4").problems == []
+
+
+@pytest.mark.ffmpeg
+def test_probe_without_ffprobe(demo_dir):
+    video = demo_dir / "demo-source.mp4"
+    a, b = probe(video), _probe_with_ffmpeg(video)
+    assert (a.width, a.height, a.has_audio) == (b.width, b.height, b.has_audio)
+    assert a.duration == pytest.approx(b.duration, abs=0.05)

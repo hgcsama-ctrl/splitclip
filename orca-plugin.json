@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 2,
+  "id": "splitclip",
+  "name": "splitclip",
+  "version": "0.2.0",
+  "description": "Turn long videos into short clips with bilingual subtitles, in an editor on your own computer or with a coding agent.",
+  "author": { "name": "hgcsama-ctrl", "url": "https://github.com/hgcsama-ctrl" },
+  "repository": "https://github.com/hgcsama-ctrl/splitclip",
+  "license": "MIT",
+  "engines": { "orca": ">=1.4.248" },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "integrations/orca/worker.ts",
+  "contributes": {
+    "panels": [
+      { "id": "splitclip", "title": "splitclip", "icon": "play", "entry": "integrations/orca/panel.tsx", "ui": "components" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:launch" },
+    { "kind": "terminal:send" }
+  ]
+}

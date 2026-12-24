@@ -1,15 +1,15 @@
 import os
-import shutil
 
 import pytest
 
 from splitclip import fonts
 from splitclip.demo import write_demo
 from splitclip.errors import SplitclipError
+from splitclip.media import find_ffmpeg
 
 
 def _missing() -> str:
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+    if not find_ffmpeg():
         return "ffmpeg is not installed"
     try:
         fonts.find_font()

@@ -1,6 +1,6 @@
 # splitclip
 
-**Turn long videos into 9:16 clips with bilingual subtitles, from one JSON file.**
+**Turn long videos into short clips with bilingual subtitles, on your own computer.**
 
 English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/README.zh-CN.md)
 
@@ -11,54 +11,75 @@ English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/REA
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/demo.gif" width="270" alt="A vertical clip: streamer camera on top, Chinese and English subtitles in the middle, the screen below">
 
-You write (or your coding agent writes) which seconds to keep and what the subtitles say. splitclip does the cutting, cropping, subtitles, loudness, cover and checks on your own machine.
+Pick the good part, fix the subtitles, choose a platform, export. Your video never leaves your computer, and there is no account, watermark or API key.
 
-- **Works with any ffmpeg.** Subtitles are drawn with Pillow, so you don't need a build with libass or `drawtext`. Homebrew's default ffmpeg has neither.
-- **Two languages, laid out properly.** Main line and translation, speaker names, colour emphasis. Long lines shrink, then wrap.
-- **Subtitles stay in sync.** Every cut lands on a whole frame, and the `.srt` uses the same timing as the picture.
-- **Made for agents and scripts.** One JSON file in, `--json` out, and validation that lists every mistake at once.
-- **Catches bad renders.** `audit` finds black frames, frozen picture, silence, wrong loudness and overlapping subtitles.
+<img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/editor.png" width="820" alt="The editor: video and timeline on the left, bilingual subtitles and platform choices on the right">
 
-## Quick start
+## Start here
 
-You need Python 3.10+, ffmpeg and a Chinese-capable font (macOS has one; on Debian or Ubuntu, `apt install ffmpeg fonts-noto-cjk`).
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small free tool that fetches everything else:
 
-```bash
-pip install splitclip
-splitclip doctor   # checks ffmpeg and fonts
-splitclip demo     # draws a sample video and renders the clip above
-```
+   ```bash
+   curl -LsSf https://astral.sh/uv/install.sh | sh                                      # macOS, Linux
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # Windows
+   ```
 
-Open `splitclip-demo/demo.mp4`, then edit `splitclip-demo/demo.json` and render it again:
+2. Open a new terminal and start splitclip:
 
-```bash
-splitclip render splitclip-demo/demo.json -o splitclip-demo
-```
+   ```bash
+   uvx --python 3.12 "splitclip[all]"
+   ```
 
-## Clip your own video
+The editor opens in your browser. Choose a video, or press **Try the sample** to look around first. The first automatic subtitles download a speech model of about 500 MB; after that it works offline.
 
-```bash
-# 1. Transcribe the video and write a starter spec
-splitclip ingest talk.mp4 --model ggml-small.bin
+You don't need ffmpeg. On Linux, add a Chinese font: `apt install fonts-noto-cjk`. If huggingface.co is blocked for you, set `HF_ENDPOINT` to a mirror before you start.
 
-# 2. Edit clips/talk/spec.json: pick the shots, fix the text, add translations
+## What it does
 
-# 3. Check, render, check the result
-splitclip validate clips/talk/spec.json
-splitclip render clips/talk/spec.json
-splitclip audit out/talk.mp4
-```
+- **Automatic subtitles** in the language spoken, made on your machine.
+- **Two languages, laid out properly.** Main line and translation, colour emphasis. Long lines shrink, then wrap.
+- **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut.
+- **Camera above, screen below** for streams and tutorials, or the whole picture for anything else.
+- **One edit, every shape.** Export for several platforms at once.
+- **Checks its own work.** Every export is searched for black frames, frozen picture, silence, wrong loudness and overlapping subtitles.
 
-Transcripts need [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (`brew install whisper-cpp`) and one of its [ggml models](https://huggingface.co/ggerganov/whisper.cpp/tree/main). Without `--model`, `ingest` still writes a spec, just with no subtitles. It also accepts a URL if [yt-dlp](https://github.com/yt-dlp/yt-dlp) is installed. splitclip does not translate; you or your agent fill in `translation`.
-
-`render` writes four files to `out/`:
-
-| File | What it is |
+| Shape | For |
 | --- | --- |
-| `<id>.mp4` | 1080x1920, 30 fps, H.264 and AAC, normalised to about -15 LUFS |
-| `<id>.srt` | The same subtitles as a separate file |
-| `<id>.cover.jpg` | Cover frame, taken at `cover_at` |
-| `<id>.sheet.jpg` | Four frames side by side for a quick look |
+| 9:16 | TikTok, YouTube Shorts, Instagram Reels, Douyin, WeChat Channels, Kuaishou |
+| 3:4 | Xiaohongshu (RedNote) |
+| 1:1 | Instagram |
+| 16:9 | Bilibili, YouTube, X |
+
+Runs on macOS, Windows and Linux with Python 3.10 or newer. It makes the files; you post them.
+
+## Use it with a coding agent
+
+Works with Claude Code, Codex, Gemini CLI, Cursor, OpenCode and other agents that read skills, including when you run them from a tool such as T3 Code. Install the skill once:
+
+```bash
+npx skills add hgcsama-ctrl/splitclip                             # any agent
+uvx --python 3.12 --from "splitclip[all]" splitclip skill --install   # the same without Node
+```
+
+In Claude Code you can also use `/plugin marketplace add hgcsama-ctrl/splitclip`, then `/plugin install splitclip@splitclip`.
+
+Then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
+
+**Orca:** the repository is also an [Orca](https://github.com/stablyai/orca) plugin. Install it from `https://github.com/hgcsama-ctrl/splitclip` in Settings → Plugins. Its panel starts the editor or hands the job to an agent.
+
+## Use it from the command line
+
+```bash
+pip install "splitclip[all]"
+splitclip ingest talk.mp4                    # transcribe, write clips/talk/spec.json
+splitclip validate clips/talk/spec.json      # list every mistake at once
+splitclip render clips/talk/spec.json --for douyin --for bilibili
+splitclip audit out/talk-9x16.mp4            # exits 1 if something is wrong
+```
+
+Every command takes `--json`. `render` writes the video, an `.srt`, a cover and a contact sheet to `out/`. Cuts land on whole frames, so subtitles stay in sync however many pieces you join.
+
+To use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) instead of the built-in speech engine, pass `--model ggml-small.bin`.
 
 ## The spec
 
@@ -90,20 +111,9 @@ Two layouts are available, and one clip can mix them:
 
 All fields are in the [spec reference](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.md). For autocomplete in your editor, point `$schema` at [`docs/spec.schema.json`](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.schema.json).
 
-## Use it with a coding agent
-
-[`skills/splitclip`](https://github.com/hgcsama-ctrl/splitclip/blob/main/skills/splitclip/SKILL.md) teaches Claude Code and other agents that support skills the whole workflow. For Claude Code:
-
-```bash
-git clone https://github.com/hgcsama-ctrl/splitclip
-cp -r splitclip/skills/splitclip ~/.claude/skills/
-```
-
-Then ask for something like "make a 40 second clip with Chinese subtitles from talk.mp4".
-
 ## What it doesn't do
 
-- Pick the highlights or translate. That is your call, or your agent's.
+- Choose the highlight or translate by itself. You decide, or the AI chat or agent you already use does.
 - Track faces. Crops are fixed boxes that you set for each shot.
 - Log in to platforms or post for you.
 

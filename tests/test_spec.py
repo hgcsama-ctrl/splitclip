@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from splitclip import __version__
 from splitclip.demo import SPEC
 from splitclip.media import MediaInfo
-from splitclip.spec import SpecError, check_sources, parse_spec
+from splitclip.spec import SpecError, check_sources, load_spec, parse_spec
 
 SCHEMA = json.loads((Path(__file__).parent.parent / "docs/spec.schema.json").read_text(encoding="utf-8"))
 
@@ -91,3 +92,17 @@ def test_sources_are_checked_against_the_real_video():
         check_sources(spec, lambda _: MediaInfo(1280, 720, 5.0, True))
     text = str(e.value)
     assert "`cam_crop`" in text and "is 5.00s long" in text
+
+
+def test_src_can_start_from_another_folder(tmp_path):
+    path = tmp_path / "specs" / "a.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(SPEC), encoding="utf-8")
+    assert load_spec(path).shots[0].src == path.parent.resolve() / SPEC["src"]
+    assert load_spec(path, tmp_path).shots[0].src == tmp_path.resolve() / SPEC["src"]
+
+
+def test_versions_agree():
+    root = Path(__file__).parent.parent
+    for name in ("orca-plugin.json", ".claude-plugin/plugin.json"):
+        assert json.loads((root / name).read_text(encoding="utf-8"))["version"] == __version__

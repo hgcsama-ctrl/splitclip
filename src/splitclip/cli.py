@@ -9,14 +9,19 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any
 
-from . import __version__
+from . import __version__, app
 from .audit import audit, doctor
 from .demo import write_demo
 from .errors import SplitclipError
-from .ingest import MODEL_ENV, ingest
+from .formats import CHOICES, resolve
+from .ingest import ingest
 from .media import probe
 from .render import render
+from .skill import install_skill, skill_text
 from .spec import SpecError, check_sources, load_spec
+from .speech import MODEL_ENV
+
+COMMANDS = ("ui", "doctor", "demo", "ingest", "validate", "render", "audit", "skill")
 
 
 def _log(message: str) -> None:
@@ -57,7 +62,7 @@ def _ingest(args: argparse.Namespace) -> int:
 
 
 def _validate(args: argparse.Namespace) -> int:
-    spec = load_spec(args.spec)
+    spec = load_spec(args.spec, args.base)
     if not args.no_media:
         check_sources(spec, probe)
     summary = {"valid": True, "id": spec.id, "shots": len(spec.shots), "duration": round(spec.duration, 2)}
@@ -66,8 +71,34 @@ def _validate(args: argparse.Namespace) -> int:
 
 
 def _render(args: argparse.Namespace) -> int:
-    result = render(load_spec(args.spec), args.out, _log)
-    _emit(result, args.json, _files(result))
+    spec = load_spec(args.spec, args.base)
+    ratios = list(dict.fromkeys(resolve(name) for name in args.formats)) or [spec.format]
+    # One shape keeps the plain name, so existing scripts find their file.
+    names = [f"{spec.id}-{r.replace(':', 'x')}" for r in ratios] if len(ratios) > 1 else [spec.id]
+    results = [render(spec, args.out, _log, r, n) for r, n in zip(ratios, names, strict=True)]
+    if len(results) == 1:
+        _emit(results[0], args.json, _files(results[0]))
+    else:
+        _emit([asdict(r) for r in results], args.json, "\n\n".join(map(_files, results)))
+    return 0
+
+
+def _ui(args: argparse.Namespace) -> int:
+    def announce(url: str) -> None:
+        text = f"splitclip is open at {url}\nKeep this window open while you edit. Press Ctrl+C to stop."
+        print(json.dumps({"url": url}) if args.json else text, flush=True)
+
+    app.serve(args.video, args.port, not args.no_browser, args.idle, announce)
+    return 0
+
+
+def _skill(args: argparse.Namespace) -> int:
+    text = skill_text()
+    if not args.install:
+        print(text, end="")
+        return 0
+    paths = install_skill(text)
+    _emit([str(p) for p in paths], args.json, "\n".join(f"Installed {p}" for p in paths))
     return 0
 
 
@@ -84,7 +115,8 @@ def _audit(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="splitclip",
-        description="Turn long videos into 9:16 clips with bilingual subtitles, from one JSON file.",
+        description="Turn long videos into short clips with bilingual subtitles. "
+        "Run it with no arguments, or with a video file, to open the editor.",
     )
     parser.add_argument("--version", action="version", version=f"splitclip {__version__}")
     common = argparse.ArgumentParser(add_help=False)
@@ -96,6 +128,15 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=func)
         return p
 
+    def base(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--base", type=Path, help="folder that `src` paths start from (default: the spec's folder)")
+
+    p = command("ui", _ui, "open the editor in your browser (default)")
+    p.add_argument("video", nargs="?", default="", help="video file to open")
+    p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
+    p.add_argument("--no-browser", action="store_true", help="print the link without opening it")
+    p.add_argument("--idle", type=float, default=0, metavar="MINUTES", help="stop when no page has been open this long")
+
     command("doctor", _doctor, "check ffmpeg, fonts and optional tools")
 
     p = command("demo", _demo, "draw a sample video and render a clip from it")
@@ -105,26 +146,39 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("source", help="video file, or a URL (needs yt-dlp)")
     p.add_argument("-o", "--out", type=Path, default=Path("clips"), help="parent folder (default: clips)")
     p.add_argument("--id", default="", help="clip id and folder name")
-    p.add_argument("--model", default="", help=f"whisper.cpp ggml model file (default: ${MODEL_ENV})")
+    p.add_argument("--model", default="", help=f"speech model name or ggml file (default: ${MODEL_ENV}, then small)")
     p.add_argument("--language", default="auto", help="spoken language code (default: auto)")
     p.add_argument("--force", action="store_true", help="replace an existing spec.json")
 
     p = command("validate", _validate, "check a spec without rendering")
     p.add_argument("spec", type=Path)
+    base(p)
     p.add_argument("--no-media", action="store_true", help="skip the checks that open the source videos")
 
     p = command("render", _render, "render a spec to video, subtitles and cover")
     p.add_argument("spec", type=Path)
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
+    base(p)
+    p.add_argument(
+        "--for", dest="formats", action="append", default=[], metavar="PLATFORM", choices=CHOICES,
+        help="shape to make, by platform or ratio; repeat it for several. One of: " + ", ".join(CHOICES),
+    )  # fmt: skip
 
     p = command("audit", _audit, "check finished clips; exits 1 if any has a problem")
     p.add_argument("videos", type=Path, nargs="+")
     p.add_argument("--srt", type=Path, help="subtitle file (default: next to the video)")
+
+    p = command("skill", _skill, "print the guide for coding agents, or install it")
+    p.add_argument("--install", action="store_true", help="add it to Claude Code and other agents of this user")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
+    argv = sys.argv[1:] if argv is None else argv
+    # `splitclip` and `splitclip video.mp4` open the editor.
+    if not argv or (not argv[0].startswith("-") and argv[0] not in COMMANDS and Path(argv[0]).is_file()):
+        argv = ["ui", *argv]
     args = parser.parse_args(argv)
     if args.command == "audit" and args.srt and len(args.videos) > 1:
         parser.error("--srt works with one video at a time")

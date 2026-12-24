@@ -9,6 +9,11 @@
     "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "description": "Name of the output files" },
     "src": { "type": "string", "description": "Source video, relative to this file" },
     "layout": { "$ref": "#/$defs/layout" },
+    "format": {
+      "enum": ["9:16", "3:4", "1:1", "16:9", "tiktok", "shorts", "reels", "douyin", "channels", "kuaishou", "xiaohongshu", "bilibili", "youtube", "x"],
+      "default": "9:16",
+      "description": "Shape of the clip, as a ratio or a platform name"
+    },
     "cover_at": { "$ref": "#/$defs/seconds", "description": "Time in the finished clip to use for the cover" },
     "max_duration": { "$ref": "#/$defs/seconds", "default": 90 },
     "shots": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/shot" } }

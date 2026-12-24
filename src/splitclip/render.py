@@ -12,10 +12,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import fonts, overlay, srt
+from .formats import SIZES
 from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run
 from .spec import FPS, Box, Shot, Spec, check_sources
 
-W, H = 1080, 1920
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
 
 
@@ -25,11 +25,40 @@ class Panel:
     height: int
 
 
-# split: camera on top, subtitle bar, screen below.
-CAM, BAR, SCREEN = Panel(0, 856), Panel(856, 180), Panel(1036, 884)
-# fit: the whole picture in the middle, subtitles right under it.
-FIT = Panel(420, 1080)
-FIT_BAR_HEIGHT = 200
+@dataclass(frozen=True)
+class Canvas:
+    """Where things go in one output shape."""
+
+    width: int
+    height: int
+
+    @classmethod
+    def of(cls, ratio: str) -> Canvas:
+        return cls(*SIZES[ratio])
+
+    @property
+    def wide(self) -> bool:
+        return self.width > self.height
+
+    @property
+    def bar_height(self) -> int:
+        return 180 if self.height >= 1900 else 150
+
+    def split(self) -> tuple[Panel, Panel, Panel]:
+        """Camera on top, subtitle bar, screen below."""
+        rest = self.height - self.bar_height
+        cam = round(rest * 0.4919 / 2) * 2
+        return Panel(0, cam), Panel(cam, self.bar_height), Panel(cam + self.bar_height, rest - cam)
+
+    def fit(self, info: MediaInfo) -> tuple[int, int, int, Panel]:
+        """Picture width, height and top, and the subtitle panel."""
+        room = self.height if self.wide else self.height * 0.5625
+        scale = min(self.width / info.width, room / info.height)
+        w, h = round(info.width * scale / 2) * 2, round(info.height * scale / 2) * 2
+        top = (self.height - h) // 2
+        if self.wide:  # the picture fills the frame, so subtitles sit on it
+            return w, h, top, Panel(self.height - 210, 190)
+        return w, h, top, Panel(top + h + 16, 200)
 
 
 @dataclass(frozen=True)
@@ -59,12 +88,8 @@ def aspect_crop(box: Box, width: int, height: int, bias_y: float = 0.25) -> Box:
     return x, y, max(2, w - w % 2), max(2, h - h % 2)
 
 
-def _fit_size(info: MediaInfo) -> tuple[int, int]:
-    scale = min(W / info.width, FIT.height / info.height)
-    return round(info.width * scale / 2) * 2, round(info.height * scale / 2) * 2
-
-
-def _render_shot(shot: Shot, info: MediaInfo, work: Path, name: str) -> Path:
+def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: str) -> Path:
+    W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
     inputs: list[str | Path] = [
         "-ss",
@@ -86,8 +111,10 @@ def _render_shot(shot: Shot, info: MediaInfo, work: Path, name: str) -> Path:
     graph = [f"color=c=black:s={W}x{H}:r={FPS}:d={dur}[bg]"]
     base = f"[0:v]setpts=PTS-STARTPTS,fps={FPS},setsar=1"
 
-    if shot.layout == "split":
+    # Two stacked panels make no sense in a wide frame, so split shots show the whole picture there.
+    if shot.layout == "split" and not canvas.wide:
         assert shot.cam_crop and shot.scr_crop
+        cam, bar, screen = canvas.split()
         screen_in = "[s0]"
         if shot.scr_still_at is None:
             graph.append(f"{base},split=2[c0][s0]")
@@ -98,21 +125,19 @@ def _render_shot(shot: Shot, info: MediaInfo, work: Path, name: str) -> Path:
             graph.append(f"{base}[c0]")
             screen_in = f"[{i}:v]"
         for label, source, box, panel in (
-            ("cam", "[c0]", shot.cam_crop, CAM),
-            ("scr", screen_in, shot.scr_crop, SCREEN),
+            ("cam", "[c0]", shot.cam_crop, cam),
+            ("scr", screen_in, shot.scr_crop, screen),
         ):
             x, y, w, h = aspect_crop(box, W, panel.height)
             graph.append(
                 f"{source}crop={w}:{h}:{x}:{y},scale={W}:{panel.height}:flags=lanczos,setsar=1,{look}[{label}]"
             )
-        graph += [f"[bg][cam]overlay=0:{CAM.y}[v0]", f"[v0][scr]overlay=0:{SCREEN.y}[v1]"]
-        bar, tag_y = BAR, SCREEN.y + 24
+        graph += [f"[bg][cam]overlay=0:{cam.y}[v0]", f"[v0][scr]overlay=0:{screen.y}[v1]"]
+        tag_y = screen.y + 24
     else:
-        w, h = _fit_size(info)
-        top = FIT.y + (FIT.height - h) // 2
+        w, h, top, bar = canvas.fit(info)
         graph.append(f"{base},scale={w}:{h}:flags=lanczos,setsar=1,{look}[pic]")
         graph.append(f"[bg][pic]overlay={(W - w) // 2}:{top}[v1]")
-        bar = Panel(top + h + 16, FIT_BAR_HEIGHT)
         tag_y = top + 24
 
     images: list[tuple[Path, int, int, float, float]] = []
@@ -122,7 +147,7 @@ def _render_shot(shot: Shot, info: MediaInfo, work: Path, name: str) -> Path:
         images.append((path, 28, tag_y, 0.0, shot.duration))
     for i, sub in enumerate(shot.subs):
         path = work / f"{name}_sub{i}.png"
-        overlay.subtitle(sub, W, bar.height).save(path)
+        overlay.subtitle(sub, W, bar.height, outline=canvas.wide).save(path)
         images.append((path, 0, bar.y, sub.start, min(sub.end, shot.duration)))
 
     last = "v1"
@@ -185,14 +210,19 @@ def contact_sheet(video: Path, times: list[float], out: Path, tile: tuple[int, i
     sheet.save(out, quality=88)
 
 
-def render(spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None) -> RenderResult:
+def render(
+    spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None, ratio: str = "", name: str = ""
+) -> RenderResult:
+    """Render a spec. `ratio` and `name` override the shape and the file name."""
+    canvas = Canvas.of(ratio or spec.format)
+    name = name or spec.id
     infos = check_sources(spec, probe)
     out_dir.mkdir(parents=True, exist_ok=True)
     result = RenderResult(
-        video=out_dir / f"{spec.id}.mp4",
-        srt=out_dir / f"{spec.id}.srt",
-        cover=out_dir / f"{spec.id}.cover.jpg",
-        sheet=out_dir / f"{spec.id}.sheet.jpg",
+        video=out_dir / f"{name}.mp4",
+        srt=out_dir / f"{name}.srt",
+        cover=out_dir / f"{name}.cover.jpg",
+        sheet=out_dir / f"{name}.sheet.jpg",
         duration=spec.duration,
     )
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
@@ -200,7 +230,7 @@ def render(spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: Non
         names = []
         for i, shot in enumerate(spec.shots):
             log(f"[{i + 1}/{len(spec.shots)}] {shot.sid} ({shot.duration:.2f}s)")
-            names.append(_render_shot(shot, infos[shot.src], work, f"{i:03d}").name)
+            names.append(_render_shot(shot, infos[shot.src], canvas, work, f"{i:03d}").name)
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         log("joining shots")
@@ -214,5 +244,10 @@ def render(spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: Non
     last = max(0.0, spec.duration - 0.1)
     cover_at = spec.duration / 2 if spec.cover_at is None else spec.cover_at
     grab_frame(result.video, min(cover_at, last), result.cover)
-    contact_sheet(result.video, [spec.duration * f for f in (0.12, 0.38, 0.65, 0.88)], result.sheet, (270, 480))
+    contact_sheet(
+        result.video,
+        [spec.duration * f for f in (0.12, 0.38, 0.65, 0.88)],
+        result.sheet,
+        (round(480 * canvas.width / canvas.height), 480),
+    )
     return result

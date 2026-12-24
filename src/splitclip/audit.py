@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import re
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import srt
-from .media import MediaInfo, probe, require, run
+from .formats import SIZES
+from .media import MediaInfo, find_ffmpeg, find_tool, probe, require, run
 
 BLACK_SECONDS = 0.5
 SILENCE_SECONDS = 2.0
@@ -60,8 +60,9 @@ def audit(video: Path, subtitles: Path | None = None) -> AuditReport:
     """Check picture, sound and subtitles. `subtitles` defaults to the .srt next to the video."""
     info = probe(video)
     report = AuditReport(str(video), round(info.duration, 2), None)
-    if (info.width, info.height) != (1080, 1920):
-        report.problems.append(f"resolution is {info.width}x{info.height}, expected 1080x1920")
+    if (info.width, info.height) not in SIZES.values():
+        sizes = ", ".join(f"{w}x{h}" for w, h in SIZES.values())
+        report.problems.append(f"resolution is {info.width}x{info.height}, expected one of {sizes}")
 
     log = _scan(video, info)
     for name, label in (("black", "black picture"), ("freeze", "frozen picture"), ("silence", "silence")):
@@ -86,18 +87,15 @@ def audit(video: Path, subtitles: Path | None = None) -> AuditReport:
 
 def doctor() -> list[tuple[str, bool, bool, str]]:
     """Rows of (name, required, ok, detail)."""
-    from . import fonts
+    from . import fonts, speech
     from .errors import SplitclipError
 
-    rows = []
-    for tool, required, hint in (
-        ("ffmpeg", True, "brew install ffmpeg / apt install ffmpeg"),
-        ("ffprobe", True, "comes with ffmpeg"),
-        ("whisper-cli", False, "for `ingest` transcripts: brew install whisper-cpp"),
-        ("yt-dlp", False, "for `ingest` with a URL: pip install yt-dlp"),
-    ):
-        path = shutil.which(tool)
-        rows.append((tool, required, bool(path), path or hint))
+    path = find_ffmpeg()
+    rows = [("ffmpeg", True, bool(path), path or "reinstall splitclip, or install ffmpeg yourself")]
+    engine = speech.engine()
+    rows.append(("speech", False, bool(engine), engine or 'for automatic subtitles: pip install "splitclip[speech]"'))
+    path = find_tool("yt-dlp")
+    rows.append(("yt-dlp", False, bool(path), path or 'to open links: pip install "splitclip[download]"'))
     try:
         path, index = fonts.find_font()
         rows.append(("font", True, True, f"{path} (face {index})"))

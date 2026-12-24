@@ -1,6 +1,6 @@
 import pytest
 
-from splitclip import srt
+from splitclip import speech, srt
 from splitclip.audit import check_subtitles
 from splitclip.ingest import safe_id, starter_spec
 from splitclip.spec import parse_spec
@@ -63,3 +63,19 @@ def test_starter_spec_is_valid_even_with_overlapping_cues():
 def test_safe_id():
     assert safe_id("watch?v=abc 1") == "watch-v-abc-1"
     assert safe_id("视频") == "clip"
+
+
+def test_words_become_readable_cues():
+    words = [(0.0, 0.4, " I"), (0.4, 0.9, " asked."), (1.0, 1.4, " Then"), (3.0, 3.4, " silence")]
+    assert [c.lines[0] for c in speech.group_words(words)] == ["I asked.", "Then", "silence"]
+    orphan = [(0.0, 2.0, " a small tool that does all of the work for"), (2.0, 2.2, " me.")]
+    assert [c.lines[0] for c in speech.group_words(orphan)] == ["a small tool that does all of the work for me."]
+    clause = [(0.0, 2.0, "我以前剪一条短视频要两个小时，"), (2.0, 4.0, "后来我写了个小工具")]
+    assert len(speech.group_words(clause)) == 2
+    long = [(i * 0.1, i * 0.1 + 0.1, "字") for i in range(50)]
+    assert [len(c.lines[0]) for c in speech.group_words(long)] == [21, 21, 8]
+
+
+def test_noise_marks():
+    assert speech.NOISE.fullmatch("[MUSIC]") and speech.NOISE.fullmatch("(applause)")
+    assert not speech.NOISE.fullmatch("No! [laughs]")

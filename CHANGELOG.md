@@ -2,9 +2,16 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
-## Unreleased
+## 0.2.0 - 2026-12-25
 
-- Added a funding link to the README and package page.
+- **An editor.** Run `splitclip` with no arguments, or `splitclip talk.mp4`, and cut in your browser: mark parts, fix subtitles, drag the camera and screen boxes, export. English and Chinese. It only listens on your own computer.
+- **More platforms.** `format` in the spec, or `render --for douyin --for bilibili`, makes 9:16, 3:4, 1:1 and 16:9 clips from the same edit.
+- **Nothing else to install.** splitclip brings its own ffmpeg, and `splitclip[all]` adds speech recognition and link downloads.
+- **AI help without an API key.** The editor writes a prompt for any AI chat and reads the answer back.
+- **Agents.** `splitclip skill --install`, a Claude Code plugin marketplace, and an Orca plugin.
+- `--base` for `validate` and `render`: the folder that `src` paths start from.
+- `ingest` transcribes by default when a speech engine is installed. `--model` now also takes a faster-whisper model name.
+- Windows is tested.
 
 ## 0.1.1 - 2026-12-25
 

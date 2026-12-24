@@ -12,8 +12,22 @@ All times are in seconds. All crops are `[x, y, width, height]` in source pixels
 | `src` | see note | Source video, relative to the spec file. Each shot can set its own instead. |
 | `shots` | yes | List of shots, played in order. |
 | `layout` | no | Default layout for all shots: `split` (default) or `fit`. |
+| `format` | no | Shape of the clip: a ratio or a platform from the table below. Default: `9:16`. `render --for` overrides it. |
 | `cover_at` | no | Time in the finished clip to use for the cover. Default: the middle. |
 | `max_duration` | no | Longest clip allowed. Default: 90. |
+
+## Formats
+
+| Ratio | Size | Platform names |
+| --- | --- | --- |
+| `9:16` | 1080x1920 | `tiktok`, `shorts`, `reels`, `douyin`, `channels` (WeChat), `kuaishou` |
+| `3:4` | 1080x1440 | `xiaohongshu` |
+| `1:1` | 1080x1080 | |
+| `16:9` | 1920x1080 | `bilibili`, `youtube`, `x` |
+
+`splitclip render clip.json --for douyin --for bilibili` makes both. With more than one shape, the ratio is added to the file names, as in `clip-16x9.mp4`.
+
+In `16:9` every shot shows the whole picture with subtitles on top of it, because two stacked panels don't fit a wide frame.
 
 ## Shot
 
@@ -30,7 +44,7 @@ All times are in seconds. All crops are `[x, y, width, height]` in source pixels
 | `bw` | no | `true` for black and white. |
 | `subs` | no | List of subtitles. |
 
-Boxes are trimmed to the shape of their panel: 1080x856 on top, 1080x884 at the bottom. Most of the vertical trim comes off the bottom of the box, because faces usually sit near the top.
+Boxes are trimmed to the shape of their panel. In `9:16` that is 1080x856 on top and 1080x884 at the bottom. Most of the vertical trim comes off the bottom of the box, because faces usually sit near the top.
 
 ## Subtitle
 

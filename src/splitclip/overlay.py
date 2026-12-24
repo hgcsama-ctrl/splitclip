@@ -43,8 +43,11 @@ def fit(text: str, width: int, size: int, smallest: int) -> tuple[int, list[str]
     return smallest, wrap(text, smallest, width)
 
 
-def subtitle(sub: Sub, width: int, height: int) -> Image.Image:
-    """A subtitle block, centred in a transparent width x height image."""
+def subtitle(sub: Sub, width: int, height: int, outline: bool = False) -> Image.Image:
+    """A subtitle block, centred in a transparent width x height image.
+
+    `outline` adds a dark edge, for text that sits on the picture instead of a black bar.
+    """
     prefix = speaker_prefix(sub.speaker, sub.text)
     inner = width - 2 * MARGIN
     biggest = 50
@@ -64,6 +67,7 @@ def subtitle(sub: Sub, width: int, height: int) -> Image.Image:
 
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
+    edge = {"stroke_width": 4, "stroke_fill": (0, 0, 0, 230)} if outline else {}
     y = (height - total) / 2
     font = fonts.load(size)
     for i, line in enumerate(lines):
@@ -71,14 +75,15 @@ def subtitle(sub: Sub, width: int, height: int) -> Image.Image:
         mid = y + lead / 2
         if i == 0 and prefix and line.startswith(prefix.rstrip()):
             head = line[: len(prefix)]
-            draw.text((x, mid), head, font=font, fill=sub.speaker_col, anchor="lm")
+            draw.text((x, mid), head, font=font, fill=sub.speaker_col, anchor="lm", **edge)
             x += font.getlength(head)
             line = line[len(prefix) :]
-        draw.text((x, mid), line, font=font, fill=COLOURS[sub.emphasis], anchor="lm")
+        draw.text((x, mid), line, font=font, fill=COLOURS[sub.emphasis], anchor="lm", **edge)
         y += lead
     y += gap
     for line in small_lines:
-        draw.text((width / 2, y + small_lead / 2), line, font=fonts.load(small), fill=TRANSLATION, anchor="mm")
+        colour = (235, 238, 245) if outline else TRANSLATION
+        draw.text((width / 2, y + small_lead / 2), line, font=fonts.load(small), fill=colour, anchor="mm", **edge)
         y += small_lead
     return img
 

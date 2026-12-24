@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import SplitclipError
+from .formats import CHOICES, resolve
 from .media import MediaInfo
 
 FPS = 30
@@ -24,7 +25,7 @@ DEFAULT_MAX_DURATION = 90.0
 Box = tuple[int, int, int, int]
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_TOP_KEYS = {"$schema", "id", "src", "layout", "cover_at", "max_duration", "shots"}
+_TOP_KEYS = {"$schema", "id", "src", "layout", "format", "cover_at", "max_duration", "shots"}
 _SHOT_KEYS = {
     "sid", "src", "start", "end", "layout", "cam_crop", "scr_crop", "scr_still_at", "bw", "context_tag", "subs",
 }  # fmt: skip
@@ -77,6 +78,7 @@ class Spec:
     id: str
     shots: tuple[Shot, ...]
     cover_at: float | None = None
+    format: str = "9:16"
 
     @property
     def duration(self) -> float:
@@ -223,9 +225,10 @@ def parse_spec(data: Any, base: Path = Path()) -> Spec:
         raw_shots = []
     shots = [_parse_shot(r, s, i, data, base) for i, s in enumerate(raw_shots)]
     cover_at = r.number(data, "cover_at", "spec") if data.get("cover_at") is not None else None
+    shape = r.choice(data, "format", CHOICES, "9:16", "spec")
     limit = r.number(data, "max_duration", "spec", DEFAULT_MAX_DURATION)
     if not r.problems:
-        spec = Spec(str(clip_id), tuple(s for s in shots if s), cover_at)
+        spec = Spec(str(clip_id), tuple(s for s in shots if s), cover_at, resolve(shape))
         if limit is not None and spec.duration > limit:
             r.fail(
                 "spec",
@@ -238,14 +241,15 @@ def parse_spec(data: Any, base: Path = Path()) -> Spec:
     raise SpecError(r.problems)
 
 
-def load_spec(path: Path) -> Spec:
+def load_spec(path: Path, base: Path | None = None) -> Spec:
+    """Read a spec. Relative `src` paths start from `base`, or from the spec's own folder."""
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
     except OSError as e:
         raise SplitclipError(f"Cannot read spec {path}: {e.strerror}") from e
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise SplitclipError(f"{path} is not valid JSON: {e}") from e
-    return parse_spec(data, path.resolve().parent)
+    return parse_spec(data, (base or path.parent).resolve())
 
 
 def check_sources(spec: Spec, probe: Callable[[Path], MediaInfo]) -> dict[Path, MediaInfo]:

@@ -84,6 +84,44 @@ def test_ingest_writes_a_spec_that_renders(demo_dir, tmp_path, monkeypatch):
     assert main([*args, "--force"]) == 0
 
 
+def _render_beside_source(folder, src, *extra):
+    spec = folder / "talk.json"
+    spec.write_text(json.dumps({"id": "talk", "src": src, "shots": [{"start": 0, "end": 1, "layout": "fit"}]}))
+    return main(["render", str(spec), "-o", ".", *extra])
+
+
+@pytest.mark.parametrize(
+    ("src", "extra"),
+    [
+        ("talk.mp4", []),
+        ("talk.srt", []),
+        ("talk.cover.jpg", []),
+        ("talk.sheet.jpg", []),
+        ("talk-16x9.mp4", ["--for", "tiktok", "--for", "bilibili"]),
+    ],
+)
+def test_render_never_overwrites_a_source(tmp_path, monkeypatch, capsys, src, extra):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / src).write_bytes(b"original")
+    assert _render_beside_source(tmp_path, src, *extra) == 2
+    assert "would overwrite the source video" in capsys.readouterr().err
+    assert (tmp_path / src).read_bytes() == b"original"
+    assert {p.name for p in tmp_path.iterdir()} == {src, "talk.json"}
+
+
+@pytest.mark.parametrize(("link", "target"), [("talk.mp4", "original.mp4"), ("original.mp4", "talk.mp4")])
+def test_render_never_overwrites_a_source_through_a_symlink(tmp_path, monkeypatch, capsys, link, target):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / target).write_bytes(b"original")
+    try:
+        (tmp_path / link).symlink_to(tmp_path / target)
+    except OSError:
+        pytest.skip("this system does not allow symlinks")
+    assert _render_beside_source(tmp_path, "original.mp4") == 2
+    assert "would overwrite the source video" in capsys.readouterr().err
+    assert (tmp_path / target).read_bytes() == b"original"
+
+
 def test_errors_are_json_when_asked(tmp_path, capsys):
     bad = tmp_path / "bad.json"
     bad.write_text('{"id": "a", "shots": []}')

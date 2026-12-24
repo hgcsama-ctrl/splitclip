@@ -2,6 +2,10 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## Unreleased
+
+- `render` stops with an error, before writing anything, when an output file would overwrite a source video.
+
 ## 0.2.1 - 2026-12-25
 
 - `render --for` accepts platform names in any case, such as `Bilibili`.

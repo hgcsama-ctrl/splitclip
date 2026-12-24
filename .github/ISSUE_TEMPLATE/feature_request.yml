@@ -1,0 +1,13 @@
+name: Feature request
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What are you trying to make?
+      description: The clip you want, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What should splitclip do?

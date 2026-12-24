@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "splitclip"
+dynamic = ["version"]
+description = "Turn long videos into 9:16 clips with bilingual subtitles, from one JSON file. No libass, no GPU, no cloud."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "hgcsama-ctrl" }]
+keywords = ["ffmpeg", "subtitles", "bilingual", "shorts", "tiktok", "video-editing", "whisper", "vertical-video", "cli"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Multimedia :: Video :: Non-Linear Editor",
+]
+dependencies = ["Pillow>=10.1"]
+
+[project.optional-dependencies]
+download = ["yt-dlp"]
+dev = ["pytest>=8", "ruff>=0.6", "jsonschema>=4.20"]
+
+[project.scripts]
+splitclip = "splitclip.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/hgcsama-ctrl/splitclip"
+Issues = "https://github.com/hgcsama-ctrl/splitclip/issues"
+Changelog = "https://github.com/hgcsama-ctrl/splitclip/blob/main/CHANGELOG.md"
+
+[tool.hatch.version]
+path = "src/splitclip/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "docs", "README.md", "README.zh-CN.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["ffmpeg: needs ffmpeg and a CJK font on the machine"]

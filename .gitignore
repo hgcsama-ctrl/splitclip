@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Your footage and renders stay out of git
+/out/
+/clips/
+/splitclip-demo/
+*.mp4
+*.mkv
+*.wav
+*.bin

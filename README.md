@@ -23,7 +23,7 @@ You write (or your coding agent writes) which seconds to keep and what the subti
 You need Python 3.10+, ffmpeg and a Chinese-capable font (macOS has one; on Debian or Ubuntu, `apt install ffmpeg fonts-noto-cjk`).
 
 ```bash
-pip install git+https://github.com/hgcsama-ctrl/splitclip
+pip install splitclip
 splitclip doctor   # checks ffmpeg and fonts
 splitclip demo     # draws a sample video and renders the clip above
 ```

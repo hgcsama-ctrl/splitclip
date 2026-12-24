@@ -23,7 +23,7 @@
 需要 Python 3.10 以上、ffmpeg 和一款中文字体（macOS 自带；Debian 或 Ubuntu 运行 `apt install ffmpeg fonts-noto-cjk`）。
 
 ```bash
-pip install git+https://github.com/hgcsama-ctrl/splitclip
+pip install splitclip
 splitclip doctor   # 检查 ffmpeg 和字体
 splitclip demo     # 画一段示例视频，并渲染出上面的短片
 ```

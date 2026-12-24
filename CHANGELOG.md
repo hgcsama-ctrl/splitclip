@@ -4,6 +4,10 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-25
+
+- Available on PyPI: `pip install splitclip`.
+
 ## 0.1.0 - 2026-12-24
 
 First public version:

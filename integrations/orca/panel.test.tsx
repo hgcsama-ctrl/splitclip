@@ -4,7 +4,7 @@ import type { EditorState } from './protocol'
 
 test('starts the editor and opens its page', async () => {
   let state: EditorState = { state: 'stopped' }
-  const url = 'http://127.0.0.1:5000/?token=x'
+  const url = 'http://127.0.0.1:5000/#key=x'
   const host = mockHost({
     requests: { 'editor.state': () => state, 'editor.start': () => (state = { state: 'running', url }) },
     results: { 'shell.openExternal': { opened: true } }

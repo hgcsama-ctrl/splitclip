@@ -3,25 +3,28 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
+import re
 import sys
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from . import __version__, app
 from .audit import audit, doctor
+from .brief import brief, clock, cut, describe
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
-from .ingest import ingest
+from .ingest import ingest, is_url
 from .media import probe
-from .render import check_outputs, render
+from .render import check_outputs, check_text, render
 from .skill import install_skill, skill_text
 from .spec import SpecError, check_sources, load_spec
 from .speech import MODEL_ENV
 
-COMMANDS = ("ui", "doctor", "demo", "ingest", "validate", "render", "audit", "skill")
+COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "ingest", "validate", "render", "audit", "skill")
 
 
 def _log(message: str) -> None:
@@ -61,10 +64,29 @@ def _ingest(args: argparse.Namespace) -> int:
     return 0
 
 
+def _brief(args: argparse.Namespace) -> int:
+    result = brief(args.source, args.out, args.id, args.model, args.language, args.first, args.last, log=_log)
+    _emit(result, args.json, str(result))
+    return 0
+
+
+def _cut(args: argparse.Namespace) -> int:
+    try:
+        raw = sys.stdin.buffer.read() if args.answer == "-" else Path(args.answer).read_bytes()
+        answer = raw.decode("utf-8-sig")
+    except (OSError, UnicodeDecodeError) as e:
+        raise SplitclipError(f"Cannot read {args.answer}: {e}") from e
+    ratios = list(dict.fromkeys(resolve(name) for name in args.formats)) or ["9:16"]
+    result = cut(args.folder, answer, ratios, args.out, args.name)
+    _emit(result, args.json, describe(result))
+    return int(bool(result.problems))
+
+
 def _validate(args: argparse.Namespace) -> int:
     spec = load_spec(args.spec, args.base)
     if not args.no_media:
         check_sources(spec, probe)
+    check_text(spec, spec.format)
     summary = {"valid": True, "id": spec.id, "shots": len(spec.shots), "duration": round(spec.duration, 2)}
     _emit(summary, args.json, f"OK: {spec.id}, {len(spec.shots)} shots, {spec.duration:.2f}s")
     return 0
@@ -97,7 +119,7 @@ def _ui(args: argparse.Namespace) -> int:
 def _skill(args: argparse.Namespace) -> int:
     text = skill_text()
     if not args.install:
-        print(text, end="")
+        _emit({"skill": text}, args.json, text.rstrip())
         return 0
     paths = install_skill(text)
     _emit([str(p) for p in paths], args.json, "\n".join(f"Installed {p}" for p in paths))
@@ -114,8 +136,15 @@ def _audit(args: argparse.Namespace) -> int:
     return int(any(r.problems for r in reports))
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> NoReturn:
+        if "--json" in sys.argv:
+            print(json.dumps({"error": message, "problems": []}, ensure_ascii=False))
+        super().error(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="splitclip",
         description="Turn long videos into short clips with bilingual subtitles. "
         "Run it with no arguments, or with a video file, to open the editor.",
@@ -133,6 +162,13 @@ def build_parser() -> argparse.ArgumentParser:
     def base(p: argparse.ArgumentParser) -> None:
         p.add_argument("--base", type=Path, help="folder that `src` paths start from (default: the spec's folder)")
 
+    def platforms(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--for", dest="formats", action="append", default=[], type=str.lower, metavar="PLATFORM",
+            choices=CHOICES,
+            help="shape to make, by platform or ratio; repeat it for several. One of: " + ", ".join(CHOICES),
+        )  # fmt: skip
+
     p = command("ui", _ui, "open the editor in your browser (default)")
     p.add_argument("video", nargs="?", default="", help="video file to open")
     p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
@@ -143,6 +179,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("demo", _demo, "draw a sample video and render a clip from it")
     p.add_argument("-o", "--out", type=Path, default=Path("splitclip-demo"), help="output folder")
+
+    p = command("brief", _brief, "print a short description of a video, for a coding agent")
+    p.add_argument("source", help="video file, URL, or a folder that `brief` made")
+    p.add_argument("-o", "--out", type=Path, default=Path("clips"), help="parent folder (default: clips)")
+    p.add_argument("--id", default="", help="clip id and folder name")
+    p.add_argument("--model", default="", help=f"speech model name or ggml file (default: ${MODEL_ENV}, then small)")
+    p.add_argument("--language", default="auto", help="spoken language code (default: auto)")
+    p.add_argument("--from", dest="first", type=clock, default=0.0, metavar="SECONDS", help="start here")
+    p.add_argument("--to", dest="last", type=clock, metavar="SECONDS", help="stop here, and number every line")
+
+    p = command("cut", _cut, "render a short answer to `brief`, then check the result; exits 1 if a check fails")
+    p.add_argument("folder", type=Path, help="folder that `brief` made")
+    p.add_argument("answer", help="answer file, or - to read it from standard input")
+    p.add_argument("--name", default="", help="file name for the clip, to make several from one video")
+    p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
+    platforms(p)
 
     p = command("ingest", _ingest, "transcribe a video and write a starter spec")
     p.add_argument("source", help="video file, or a URL (needs yt-dlp)")
@@ -161,10 +213,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("spec", type=Path)
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
     base(p)
-    p.add_argument(
-        "--for", dest="formats", action="append", default=[], metavar="PLATFORM", type=str.lower, choices=CHOICES,
-        help="shape to make, by platform or ratio; repeat it for several. One of: " + ", ".join(CHOICES),
-    )  # fmt: skip
+    platforms(p)
 
     p = command("audit", _audit, "check finished clips; exits 1 if any has a problem")
     p.add_argument("videos", type=Path, nargs="+")
@@ -176,21 +225,30 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        # Pipes on Windows use an old code page that cannot hold most languages.
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     argv = sys.argv[1:] if argv is None else argv
     # `splitclip` and `splitclip video.mp4` open the editor.
     if not argv or (not argv[0].startswith("-") and argv[0] not in COMMANDS and Path(argv[0]).is_file()):
         argv = ["ui", *argv]
+    if argv and argv[0] not in COMMANDS and not argv[0].startswith("-") and re.search(r"[./\\]", argv[0]):
+        link = "To use a link, open the editor and paste it, or run `splitclip brief LINK`."
+        print("error: " + (link if is_url(argv[0]) else f"Video not found: {argv[0]}"), file=sys.stderr)
+        return 2
     args = parser.parse_args(argv)
     if args.command == "audit" and args.srt and len(args.videos) > 1:
         parser.error("--srt works with one video at a time")
     try:
         return args.func(args)
-    except SplitclipError as e:
+    except (SplitclipError, OSError) as e:
+        text = f"{e.strerror}: {e.filename}" if isinstance(e, OSError) else str(e)
         if args.json:
-            print(json.dumps({"error": str(e), "problems": getattr(e, "problems", [])}, ensure_ascii=False, indent=2))
+            print(json.dumps({"error": text, "problems": getattr(e, "problems", [])}, ensure_ascii=False, indent=2))
         else:
-            print(f"error: {e}", file=sys.stderr)
+            print(f"error: {text}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130

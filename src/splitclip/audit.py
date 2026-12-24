@@ -60,9 +60,10 @@ def audit(video: Path, subtitles: Path | None = None) -> AuditReport:
     """Check picture, sound and subtitles. `subtitles` defaults to the .srt next to the video."""
     info = probe(video)
     report = AuditReport(str(video), round(info.duration, 2), None)
-    if (info.width, info.height) not in SIZES.values():
-        sizes = ", ".join(f"{w}x{h}" for w, h in SIZES.values())
-        report.problems.append(f"resolution is {info.width}x{info.height}, expected one of {sizes}")
+    if not any(abs(info.width / info.height - w / h) < 0.01 for w, h in SIZES.values()):
+        report.problems.append(f"shape is {info.width}x{info.height}, expected one of {', '.join(SIZES)}")
+    elif min(info.width, info.height) < 720:
+        report.problems.append(f"picture is only {info.width}x{info.height}, which looks soft on phones")
 
     log = _scan(video, info)
     for name, label in (("black", "black picture"), ("freeze", "frozen picture"), ("silence", "silence")):

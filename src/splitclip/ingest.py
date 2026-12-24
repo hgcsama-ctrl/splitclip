@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from . import speech, srt
 from .errors import SplitclipError
 from .media import probe, require, run
 from .render import contact_sheet
 from .spec import DEFAULT_MAX_DURATION
+
+ORIGIN = ".origin"
 
 
 @dataclass(frozen=True)
@@ -23,8 +27,34 @@ class IngestResult:
     transcript: Path | None
 
 
+_RESERVED = re.compile(r"(con|prn|aux|nul|com\d|lpt\d)(\.|$)", re.I)  # Windows keeps these names for devices
+
+
 def safe_id(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-._") or "clip"
+    """A short name that is safe as a file and folder on every system. Applying it twice changes nothing."""
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", name)[:80].strip("-._") or "clip"
+    return f"clip-{name}" if _RESERVED.match(name) else name
+
+
+def is_url(source: str) -> bool:
+    return bool(re.match(r"https?://", source))
+
+
+def name_of(source: str) -> str:
+    """A readable id for a file or link, without the query of a link: it can hold private keys."""
+    if not is_url(source):
+        return safe_id(Path(source).stem)
+    url = urlsplit(source)
+    video = parse_qs(url.query).get("v", [""])[0]  # youtube.com/watch?v=...
+    return safe_id(video or url.path.rstrip("/").rsplit("/", 1)[-1] or url.netloc)
+
+
+def origin(source: str) -> str:
+    """Tells two sources with the same name apart, and a file from a newer version of itself."""
+    if not is_url(source):
+        stat = Path(source).stat()
+        source = f"{Path(source).resolve()}|{stat.st_size}|{stat.st_mtime_ns}"
+    return hashlib.sha256(source.encode()).hexdigest()
 
 
 def download(url: str, dest: Path) -> None:
@@ -32,6 +62,8 @@ def download(url: str, dest: Path) -> None:
     run(
         [
             require("yt-dlp"),
+            "--ffmpeg-location",
+            require("ffmpeg"),
             "--no-playlist",
             "-f",
             fmt,
@@ -74,16 +106,17 @@ def ingest(
     force: bool = False,
     log: Callable[[str], None] = lambda _: None,
 ) -> IngestResult:
-    is_url = bool(re.match(r"https?://", source))
-    clip_id = safe_id(clip_id or (source.rstrip("/").rsplit("/", 1)[-1] if is_url else Path(source).stem))
+    clip_id = safe_id(clip_id) if clip_id else name_of(source)
     folder = out_dir / clip_id
     spec_path = folder / "spec.json"
     if spec_path.exists() and not force:
         raise SplitclipError(f"{spec_path} already exists. Use --force to replace it, or --id for a new folder.")
-    if is_url:
+    mark = folder / ORIGIN
+    if is_url(source):
         video = folder / "source.mp4"
         folder.mkdir(parents=True, exist_ok=True)
-        if not video.exists():
+        if not video.exists() or not mark.is_file() or mark.read_text().split()[:1] != [origin(source)]:
+            video.unlink(missing_ok=True)
             log("downloading")
             download(source, video)
         src = video.name
@@ -92,6 +125,7 @@ def ingest(
         src = str(video)
     info = probe(video)
     folder.mkdir(parents=True, exist_ok=True)
+    mark.write_text(f"{origin(source)} {language} {model or '-'}")
 
     transcript = None
     cues: list[srt.Cue] = []
@@ -102,8 +136,8 @@ def ingest(
     else:
         log("no subtitles: " + ('install "splitclip[speech]"' if info.has_audio else "the video has no sound"))
 
-    sheet = folder / "sheet.jpg"
-    contact_sheet(video, [info.duration * f for f in (0.1, 0.3, 0.5, 0.7, 0.9)], sheet, (384, 216))
     data = starter_spec(clip_id, src, info.duration, cues)
     spec_path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    sheet = folder / "sheet.jpg"
+    contact_sheet(video, [info.duration * f for f in (0.1, 0.3, 0.5, 0.7, 0.9)], sheet, (384, 216))
     return IngestResult(video, sheet, spec_path, transcript)

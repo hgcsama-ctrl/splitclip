@@ -13,26 +13,49 @@
 
 挑片段、改字幕、选平台、导出。视频不离开你的电脑，不用注册，没有水印，也不需要 API key。
 
-<img src="docs/assets/editor.png" width="820" alt="编辑器：左边是视频和时间轴，右边是双语字幕和平台选择">
+<img src="docs/assets/editor.zh-CN.png" width="820" alt="编辑器：左边是视频和时间轴，右边是双语字幕和平台选择">
 
 ## 从这里开始
 
-1. 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，一个免费小工具，其余的东西它会自动装好：
+1. 安装 [uv](https://docs.astral.sh/uv/getting-started/installation/)，一个免费小工具，其余的东西它会自动装好。
+
+   macOS 和 Linux：
 
    ```bash
-   curl -LsSf https://astral.sh/uv/install.sh | sh                                      # macOS、Linux
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # Windows
+   curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
 
-2. 新开一个终端，启动 splitclip：
+   Windows，在 PowerShell 里：
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+2. **新开**一个终端窗口，启动 splitclip：
 
    ```bash
    uvx --python 3.12 "splitclip[all]"
    ```
 
-浏览器会自动打开编辑器。选一个视频，或者先点**用示例试试**。第一次自动生成字幕会下载约 500 MB 的语音模型，之后可以离线使用。
+浏览器会自动打开编辑器。选一个视频，或者先点**用示例试试**。用的时候别关终端，用完在终端里按 Ctrl+C 退出。
 
-不需要自己装 ffmpeg。Linux 要装一款中文字体：`apt install fonts-noto-cjk`。如果访问不了 huggingface.co，启动前把 `HF_ENDPOINT` 设成可用的镜像地址。
+- 第一次自动生成字幕会下载约 500 MB 的语音模型，之后可以离线使用。
+- 项目都存在用户目录下的 `splitclip` 文件夹里。想换地方，设置 `SPLITCLIP_HOME`。
+- 不需要自己装 ffmpeg。Linux 要装一款中文字体：`sudo apt install fonts-noto-cjk`。
+- 要更新，运行一次 `uvx --python 3.12 "splitclip[all]@latest"`。
+
+<details>
+<summary><b>遇到问题</b></summary>
+
+| 现象 | 怎么办 |
+| --- | --- |
+| 提示找不到 `uvx` | 新开一个终端窗口，旧窗口还不认识刚装好的 uv。 |
+| 语音模型下载失败 | 多半是打不开 huggingface.co。在同一个终端里设置镜像，再重新启动 splitclip。macOS、Linux：`export HF_ENDPOINT=https://hf-mirror.com`；PowerShell：`$env:HF_ENDPOINT = "https://hf-mirror.com"`。这是第三方镜像，也可以换成你信任的其他地址。 |
+| 字幕错得很多 | 把视频语言从「自动识别语言」改成具体的语言。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。 |
+| 提示 No Chinese-capable font found | 安装 Noto Sans CJK，或者把 `SPLITCLIP_FONT` 设成一个字体文件。 |
+| 其他问题 | 运行 `uvx --python 3.12 "splitclip[all]" doctor`，把输出贴到 [issue](https://github.com/hgcsama-ctrl/splitclip/issues/new/choose) 里，中文就行。 |
+
+</details>
 
 ## 能做什么
 
@@ -57,8 +80,13 @@
 Claude Code、Codex、Gemini CLI、Cursor、OpenCode 等支持 skill 的 Agent 都能用，在 T3 Code 这类工具里运行它们也一样。装一次就行：
 
 ```bash
-npx skills add hgcsama-ctrl/splitclip                             # 任何 Agent
-uvx --python 3.12 --from "splitclip[all]" splitclip skill --install   # 没有 Node 时用这条
+npx skills add hgcsama-ctrl/splitclip
+```
+
+没有 Node 的话，用这条，效果一样：
+
+```bash
+uvx --python 3.12 --from "splitclip[all]" splitclip skill --install
 ```
 
 Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 `/plugin install splitclip@splitclip`。
@@ -70,51 +98,39 @@ Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 
 ## 在命令行里用
 
 ```bash
-pip install "splitclip[all]"
-splitclip ingest talk.mp4                    # 转写，生成 clips/talk/spec.json
-splitclip validate clips/talk/spec.json      # 一次列出所有错误
+uv tool install --python 3.12 "splitclip[all]"
+```
+
+简单的走法只有两步。`brief` 听完视频，打印带编号的文字稿；你或者 Agent 用几行字回答，`cut` 就把成片做出来：
+
+```bash
+splitclip brief talk.mp4
+splitclip cut clips/talk answer.txt --for douyin --for bilibili
+```
+
+```text
+CUT 332.0-337.7
+41|这是个网页小游戏？
+42*|我要的是3A大作！
+```
+
+想控制每个细节，就用完整的走法，所有设置都在一个 JSON 文件里，字段见 [spec 说明](docs/spec.md)（英文）：
+
+```bash
+splitclip ingest talk.mp4
+splitclip validate clips/talk/spec.json
 splitclip render clips/talk/spec.json --for douyin --for bilibili
-splitclip audit out/talk-9x16.mp4            # 有问题时退出码为 1
+splitclip audit out/talk-9x16.mp4
 ```
 
-每个命令都支持 `--json`。`render` 会在 `out/` 里生成视频、`.srt`、封面和预览图。剪切点都落在整帧上，拼多少段字幕都不会漂移。
+两种走法都会在 `out/` 里生成视频、`.srt`、封面和预览图。剪切点都落在整帧上，拼多少段字幕都不会漂移。每个命令都支持 `--json`，用 `splitclip <命令> --help` 查看选项。
 
-想用 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 代替自带的语音引擎，加 `--model ggml-small.bin`。
-
-## Spec 格式
-
-```json
-{
-  "id": "my-clip",
-  "src": "talk.mp4",
-  "shots": [
-    {
-      "start": 332.0,
-      "end": 337.7,
-      "cam_crop": [0, 734, 438, 346],
-      "scr_crop": [440, 60, 1200, 900],
-      "subs": [
-        { "start": 0.0, "end": 2.8, "text": "这是个网页小游戏？", "translation": "Is this a browser game?" },
-        { "start": 2.8, "end": 5.6, "text": "我要的是3A大作！", "translation": "I asked for a AAA game!", "emphasis": "gold" }
-      ]
-    }
-  ]
-}
-```
-
-有两种版式，同一条短片里可以混用：
-
-| `layout` | 画面 | 适合 |
-| --- | --- | --- |
-| `split`（默认） | 上面镜头，中间字幕，下面屏幕 | 直播、教程、反应视频 |
-| `fit` | 保留完整画面，字幕在下方 | 访谈、影视，以及不想裁剪的内容 |
-
-全部字段见 [spec 说明](docs/spec.md)（英文）。想在编辑器里自动补全，把 `$schema` 指向 [`docs/spec.schema.json`](docs/spec.schema.json)。
+想用 [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 代替自带的语音引擎，先装好它的 `whisper-cli` 并下载模型，再加 `--model path/to/ggml-small.bin`。
 
 ## 它不做什么
 
 - 不会自己决定挑哪段、怎么翻译。这些由你，或你常用的 AI 聊天工具和 Agent 来定。
-- 不追踪人脸。每个镜头的裁剪框是固定的，由你设置。
+- 不追踪人脸。镜头框和屏幕框放在哪，就一直在哪。
 - 不登录平台，也不代发。
 
 ## 素材版权

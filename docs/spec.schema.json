@@ -10,7 +10,7 @@
     "src": { "type": "string", "description": "Source video, relative to this file" },
     "layout": { "$ref": "#/$defs/layout" },
     "format": {
-      "enum": ["9:16", "3:4", "1:1", "16:9", "tiktok", "shorts", "reels", "douyin", "channels", "kuaishou", "xiaohongshu", "bilibili", "youtube", "x"],
+      "enum": ["9:16", "3:4", "1:1", "16:9", "tiktok", "shorts", "reels", "douyin", "channels", "kuaishou", "xiaohongshu", "instagram", "bilibili", "youtube", "x"],
       "default": "9:16",
       "description": "Shape of the clip, as a ratio or a platform name"
     },
@@ -43,8 +43,8 @@
         "start": { "$ref": "#/$defs/seconds" },
         "end": { "$ref": "#/$defs/seconds" },
         "layout": { "$ref": "#/$defs/layout" },
-        "cam_crop": { "$ref": "#/$defs/box" },
-        "scr_crop": { "$ref": "#/$defs/box" },
+        "cam_crop": { "$ref": "#/$defs/box", "description": "Camera box. Required in the split layout" },
+        "scr_crop": { "$ref": "#/$defs/box", "description": "Screen box. Required in the split layout" },
         "scr_still_at": { "anyOf": [{ "$ref": "#/$defs/seconds" }, { "type": "null" }] },
         "context_tag": { "type": "string" },
         "bw": { "type": "boolean", "default": false },

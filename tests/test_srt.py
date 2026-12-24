@@ -23,6 +23,14 @@ def test_parse_accepts_bom_crlf_and_junk():
     assert srt.parse("") == []
 
 
+def test_wrapped_lines_and_translations_are_told_apart():
+    wrapped = srt.parse("1\n00:00:01,000 --> 00:00:02,000\n<i>one long</i>\n{\\an8}sentence\n")
+    assert not srt.two_languages(wrapped) and srt.join(wrapped[0].lines) == "one long sentence"
+    assert srt.join(("今天天气", "真好")) == "今天天气真好"
+    assert srt.two_languages([srt.Cue(0, 1, ("你好", "hello")), srt.Cue(1, 2, ("ok",))])
+    assert srt.parse("1\n00:00:01,000 --> 00:00:02,000\n1 < 2 and 3 > 2\n")[0].lines == ("1 < 2 and 3 > 2",)
+
+
 def test_second_shot_is_offset_by_whole_frames():
     shot = {
         "start": 0,

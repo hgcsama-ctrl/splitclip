@@ -17,22 +17,45 @@ Pick the good part, fix the subtitles, choose a platform, export. Your video nev
 
 ## Start here
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small free tool that fetches everything else:
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small free tool that fetches everything else.
+
+   macOS and Linux:
 
    ```bash
-   curl -LsSf https://astral.sh/uv/install.sh | sh                                      # macOS, Linux
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # Windows
+   curl -LsSf https://astral.sh/uv/install.sh | sh
    ```
 
-2. Open a new terminal and start splitclip:
+   Windows, in PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+
+2. Open a **new** terminal window and start splitclip:
 
    ```bash
    uvx --python 3.12 "splitclip[all]"
    ```
 
-The editor opens in your browser. Choose a video, or press **Try the sample** to look around first. The first automatic subtitles download a speech model of about 500 MB; after that it works offline.
+The editor opens in your browser. Choose a video, or press **Try the sample** to look around first. Keep the terminal open while you work; press Ctrl+C there to stop.
 
-You don't need ffmpeg. On Linux, add a Chinese font: `apt install fonts-noto-cjk`. If huggingface.co is blocked for you, set `HF_ENDPOINT` to a mirror before you start.
+- The first automatic subtitles download a speech model of about 500 MB. After that it works offline.
+- Your projects are in the `splitclip` folder in your home folder. Set `SPLITCLIP_HOME` to use another one.
+- You don't need to install ffmpeg. On Linux, add a Chinese font: `sudo apt install fonts-noto-cjk`.
+- To update, run `uvx --python 3.12 "splitclip[all]@latest"` once.
+
+<details>
+<summary><b>Something doesn't work</b></summary>
+
+| What you see | What to do |
+| --- | --- |
+| `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
+| The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
+| Subtitles are full of mistakes | Set the spoken language instead of "Detect language". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. |
+| "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
+| Anything else | Run `uvx --python 3.12 "splitclip[all]" doctor` and [open an issue](https://github.com/hgcsama-ctrl/splitclip/issues/new/choose) with what it prints. |
+
+</details>
 
 ## What it does
 
@@ -57,8 +80,13 @@ Runs on macOS, Windows and Linux with Python 3.10 or newer. It makes the files; 
 Works with Claude Code, Codex, Gemini CLI, Cursor, OpenCode and other agents that read skills, including when you run them from a tool such as T3 Code. Install the skill once:
 
 ```bash
-npx skills add hgcsama-ctrl/splitclip                             # any agent
-uvx --python 3.12 --from "splitclip[all]" splitclip skill --install   # the same without Node
+npx skills add hgcsama-ctrl/splitclip
+```
+
+Without Node, this does the same:
+
+```bash
+uvx --python 3.12 --from "splitclip[all]" splitclip skill --install
 ```
 
 In Claude Code you can also use `/plugin marketplace add hgcsama-ctrl/splitclip`, then `/plugin install splitclip@splitclip`.
@@ -70,51 +98,39 @@ Then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyi
 ## Use it from the command line
 
 ```bash
-pip install "splitclip[all]"
-splitclip ingest talk.mp4                    # transcribe, write clips/talk/spec.json
-splitclip validate clips/talk/spec.json      # list every mistake at once
+uv tool install --python 3.12 "splitclip[all]"
+```
+
+The short way has two steps. `brief` listens to the video and prints a numbered transcript. You, or an agent, answer in a few lines, and `cut` makes the clips:
+
+```bash
+splitclip brief talk.mp4
+splitclip cut clips/talk answer.txt --for douyin --for bilibili
+```
+
+```text
+CUT 332.0-337.7
+41|这是个网页小游戏？
+42*|我要的是3A大作！
+```
+
+The full way gives you a JSON file with every setting, described in the [spec reference](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.md):
+
+```bash
+splitclip ingest talk.mp4
+splitclip validate clips/talk/spec.json
 splitclip render clips/talk/spec.json --for douyin --for bilibili
-splitclip audit out/talk-9x16.mp4            # exits 1 if something is wrong
+splitclip audit out/talk-9x16.mp4
 ```
 
-Every command takes `--json`. `render` writes the video, an `.srt`, a cover and a contact sheet to `out/`. Cuts land on whole frames, so subtitles stay in sync however many pieces you join.
+Both write the videos, an `.srt`, a cover and a contact sheet to `out/`. Cuts land on whole frames, so subtitles stay in sync however many pieces you join. Every command takes `--json`, and `splitclip <command> --help` lists its options.
 
-To use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) instead of the built-in speech engine, pass `--model ggml-small.bin`.
-
-## The spec
-
-```json
-{
-  "id": "my-clip",
-  "src": "talk.mp4",
-  "shots": [
-    {
-      "start": 332.0,
-      "end": 337.7,
-      "cam_crop": [0, 734, 438, 346],
-      "scr_crop": [440, 60, 1200, 900],
-      "subs": [
-        { "start": 0.0, "end": 2.8, "text": "这是个网页小游戏？", "translation": "Is this a browser game?" },
-        { "start": 2.8, "end": 5.6, "text": "我要的是3A大作！", "translation": "I asked for a AAA game!", "emphasis": "gold" }
-      ]
-    }
-  ]
-}
-```
-
-Two layouts are available, and one clip can mix them:
-
-| `layout` | Picture | Good for |
-| --- | --- | --- |
-| `split` (default) | Camera on top, subtitles in the middle, screen below | Streams, tutorials, reactions |
-| `fit` | The whole frame, subtitles underneath | Interviews, films, anything you don't want to crop |
-
-All fields are in the [spec reference](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.md). For autocomplete in your editor, point `$schema` at [`docs/spec.schema.json`](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.schema.json).
+To use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) instead of the built-in speech engine, install its `whisper-cli`, download a model, and pass `--model path/to/ggml-small.bin`.
 
 ## What it doesn't do
 
 - Choose the highlight or translate by itself. You decide, or the AI chat or agent you already use does.
-- Track faces. Crops are fixed boxes that you set for each shot.
+- Track faces. The camera and screen boxes stay where you put them.
 - Log in to platforms or post for you.
 
 ## Your footage, your responsibility

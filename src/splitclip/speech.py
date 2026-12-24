@@ -19,7 +19,7 @@ from typing import Any
 
 from . import srt
 from .errors import SplitclipError
-from .media import ffmpeg, require, run
+from .media import check_cancelled, ffmpeg, probe, require, run
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
@@ -103,7 +103,7 @@ def _samples(wav: Path) -> Any:
     return numpy.frombuffer(data, dtype="<i2").astype("float32") / 32768
 
 
-def _faster_whisper(wav: Path, model: str, language: str) -> list[srt.Cue]:
+def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], None]) -> list[srt.Cue]:
     import ctranslate2
     from faster_whisper import WhisperModel
 
@@ -116,7 +116,7 @@ def _faster_whisper(wav: Path, model: str, language: str) -> list[srt.Cue]:
             "The first run downloads it from huggingface.co. If that site is blocked for you, "
             "set HF_ENDPOINT to a mirror and try again."
         ) from e
-    segments, _ = loaded.transcribe(
+    segments, about = loaded.transcribe(
         _samples(wav),
         language=None if language == "auto" else language,
         word_timestamps=True,
@@ -124,7 +124,14 @@ def _faster_whisper(wav: Path, model: str, language: str) -> list[srt.Cue]:
         # Without a hint Whisper often writes Mandarin in traditional characters, unpunctuated.
         initial_prompt="以下是普通话的句子。" if language == "zh" else None,
     )
-    return group_words((w.start, w.end, w.word) for s in segments for w in s.words or [])
+
+    def words() -> Iterable[tuple[float, float, str]]:
+        for segment in segments:  # each step of this loop is where the work happens
+            check_cancelled()
+            log(f"listening {min(99, int(100 * segment.end / max(about.duration, 1)))}%")
+            yield from ((w.start, w.end, w.word) for w in segment.words or [])
+
+    return group_words(words())
 
 
 def transcribe(
@@ -136,11 +143,25 @@ def transcribe(
         raise SplitclipError('Automatic subtitles need one more package: pip install "splitclip[speech]"')
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         wav = Path(tmp) / "audio.wav"
-        ffmpeg("-i", video, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav)
+        # The same track the render uses, with silence kept in front when the sound starts late.
+        line = "aresample=16000:async=1:first_pts=0"
+        ffmpeg(
+            "-i",
+            video.resolve(),
+            "-map",
+            f"0:a:{probe(video).audio}",
+            "-af",
+            line,
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            wav,
+        )
         if _is_file(model):
             log("listening with whisper.cpp")
             cues = _whisper_cpp(wav, model, language, Path(tmp))
         else:
             log("listening with faster-whisper (the first run downloads a model)")
-            cues = _faster_whisper(wav, model or DEFAULT_MODEL, language)
+            cues = _faster_whisper(wav, model or DEFAULT_MODEL, language, log)
     return [c for c in cues if c.lines and not NOISE.fullmatch(" ".join(c.lines))]

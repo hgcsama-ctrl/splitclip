@@ -40,7 +40,7 @@ SPEC = {
             "scr_crop": [485, 130, 1000, 818],
             "context_tag": "53 agents, one budget",
             "subs": [
-                {"start": 0.2, "end": 2.0, "text": "我让53个AI一起做游戏", "translation": "I put 53 AIs on one game"},
+                {"start": 0.0, "end": 2.0, "text": "我让53个AI一起做游戏", "translation": "I put 53 AIs on one game"},
                 {
                     "start": 2.0, "end": 3.9, "text": "预算？什么预算？", "translation": "Budget? What budget?",
                     "emphasis": "gold",
@@ -81,7 +81,7 @@ def _frame(t: float) -> Image.Image:
     for i, c in enumerate(((237, 135, 150), (238, 212, 159), (166, 218, 149))):
         d.ellipse((500 + i * 36, 86, 522 + i * 36, 108), fill=c)
     d.text((640, 97), "game.py", font=fonts.load(26), fill=(165, 173, 203), anchor="lm")
-    left = int(t * 26)
+    left = 40 + int(t * 22)
     for i, (line, colour) in enumerate(CODE):
         shown, left = line[:left], max(0, left - len(line))
         indent = len(line) - len(line.lstrip())
@@ -100,7 +100,7 @@ def _frame(t: float) -> Image.Image:
     d.arc((cx - 98, cy - 118, cx + 98, cy + 80), 180, 360, fill=(20, 20, 30), width=14)
     for side in (-1, 1):
         d.rounded_rectangle((cx + side * 92 - 16, cy - 38, cx + side * 92 + 16, cy + 30), 12, fill=(237, 135, 150))
-        eye = 2 if t % 2.6 < 0.14 else 10
+        eye = 2 if 1.2 < t % 2.6 < 1.34 else 10
         d.ellipse((cx + side * 32 - 9, cy - eye, cx + side * 32 + 9, cy + eye), fill=(30, 32, 48))
     mouth = 4 + 16 * abs(math.sin(t * 9))
     d.ellipse((cx - 24, cy + 52 - mouth / 2, cx + 24, cy + 52 + mouth / 2), fill=(140, 40, 50))

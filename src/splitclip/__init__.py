@@ -1,3 +1,3 @@
-"""splitclip: 9:16 clips with bilingual subtitles, from one JSON file."""
+"""Turn long videos into short clips with bilingual subtitles, on your own computer."""
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"

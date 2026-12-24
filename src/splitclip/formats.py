@@ -15,6 +15,7 @@ PLATFORMS = {
     "channels": "9:16",
     "kuaishou": "9:16",
     "xiaohongshu": "3:4",
+    "instagram": "1:1",
     "bilibili": "16:9",
     "youtube": "16:9",
     "x": "16:9",

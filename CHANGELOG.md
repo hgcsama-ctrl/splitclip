@@ -2,6 +2,16 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.3.0 - 2026-12-25
+
+- **Agents read far less.** `splitclip brief` prints one compact transcript and one picture, and `splitclip cut` turns a few lines of answer into finished clips.
+- **The editor** saves as you type and tells you when it can't, has undo, times for every line, zoom, and buttons to stop a job or delete a project. It reads subtitle files in more encodings. Its messages are translated.
+- **More recordings work**: HDR and rotated phone videos, several audio tracks, uneven frame rates, stretched pixels, cover art, unknown lengths and long files. A vertical video now fills a vertical clip.
+- **More languages**: Korean, Thai and others get a font that can draw them. Text that would come out wrong stops with an explanation.
+- **Joined shots stay in sync** in every tested format, checked with a flash and a beep.
+- `instagram` is a platform name. `audit` accepts 720p.
+- An unfinished render no longer leaves a broken video behind.
+
 ## 0.2.2 - 2026-12-25
 
 - `render` stops with an error, before writing anything, when an output file would overwrite a source video.

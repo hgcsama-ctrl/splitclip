@@ -4,6 +4,34 @@ A spec is one JSON file that describes one clip. `splitclip validate` checks it 
 
 All times are in seconds. All crops are `[x, y, width, height]` in source pixels.
 
+```json
+{
+  "id": "my-clip",
+  "src": "talk.mp4",
+  "shots": [
+    {
+      "start": 332.0,
+      "end": 337.7,
+      "cam_crop": [0, 734, 438, 346],
+      "scr_crop": [440, 60, 1200, 900],
+      "subs": [
+        { "start": 0.0, "end": 2.8, "text": "这是个网页小游戏？", "translation": "Is this a browser game?" },
+        { "start": 2.8, "end": 5.6, "text": "我要的是3A大作！", "translation": "I asked for a AAA game!", "emphasis": "gold" }
+      ]
+    }
+  ]
+}
+```
+
+For autocomplete in your code editor, point `$schema` at [`spec.schema.json`](spec.schema.json).
+
+One clip can mix two layouts:
+
+| `layout` | Picture | Good for |
+| --- | --- | --- |
+| `split` (default) | Camera on top, subtitles in the middle, screen below. Needs `cam_crop` and `scr_crop`. | Streams, tutorials, reactions |
+| `fit` | The whole frame, subtitles underneath | Interviews, films, anything you don't want to crop |
+
 ## Top level
 
 | Field | Required | Meaning |
@@ -22,7 +50,7 @@ All times are in seconds. All crops are `[x, y, width, height]` in source pixels
 | --- | --- | --- |
 | `9:16` | 1080x1920 | `tiktok`, `shorts`, `reels`, `douyin`, `channels` (WeChat), `kuaishou` |
 | `3:4` | 1080x1440 | `xiaohongshu` |
-| `1:1` | 1080x1080 | |
+| `1:1` | 1080x1080 | `instagram` |
 | `16:9` | 1920x1080 | `bilibili`, `youtube`, `x` |
 
 `splitclip render clip.json --for douyin --for bilibili` makes both. With more than one shape, the ratio is added to the file names, as in `clip-16x9.mp4`.
@@ -61,17 +89,20 @@ Subtitles in one shot can't overlap. One that runs past the end of the shot is c
 
 ## Fonts
 
-splitclip looks for PingFang, Hiragino Sans GB, Noto Sans CJK and Microsoft YaHei. To choose your own:
+splitclip looks for PingFang, Hiragino Sans GB, Noto Sans CJK and Microsoft YaHei, and switches to another installed font for a line they can't draw, such as Korean. Emoji are left out. Arabic, Hebrew and the scripts of India need the FriBidi library: `brew install fribidi` or `apt install libfribidi0`.
+
+To choose your own font:
 
 ```bash
 export SPLITCLIP_FONT="/path/to/font.ttf"
-export SPLITCLIP_FONT="/path/to/collection.ttc#2"   # third face in a collection
 ```
+
+For the third face in a collection, use `/path/to/collection.ttc#2`.
 
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | `audit` or `doctor` found a problem |
+| 1 | `audit`, `cut` or `doctor` found something to look at. The files are still written. |
 | 2 | Bad arguments, an invalid spec, or a failed tool |

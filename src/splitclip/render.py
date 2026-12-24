@@ -14,8 +14,8 @@ from PIL import Image, ImageDraw
 from . import fonts, overlay, srt
 from .errors import SplitclipError
 from .formats import SIZES
-from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run
-from .spec import FPS, Box, Shot, Spec, check_sources
+from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run, upright
+from .spec import FPS, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
 
@@ -51,15 +51,17 @@ class Canvas:
         cam = round(rest * 0.4919 / 2) * 2
         return Panel(0, cam), Panel(cam, self.bar_height), Panel(cam + self.bar_height, rest - cam)
 
-    def fit(self, info: MediaInfo) -> tuple[int, int, int, Panel]:
-        """Picture width, height and top, and the subtitle panel."""
-        room = self.height if self.wide else self.height * 0.5625
-        scale = min(self.width / info.width, room / info.height)
+    def fit(self, info: MediaInfo) -> tuple[int, int, int, Panel, bool]:
+        """Picture width, height and top, the subtitle panel, and whether that sits on the picture."""
+        scale = min(self.width / info.width, self.height / info.height)
         w, h = round(info.width * scale / 2) * 2, round(info.height * scale / 2) * 2
-        top = (self.height - h) // 2
-        if self.wide:  # the picture fills the frame, so subtitles sit on it
-            return w, h, top, Panel(self.height - 210, 190)
-        return w, h, top, Panel(top + h + 16, 200)
+        top, spare = (self.height - h) // 2, self.height - h
+        if spare >= 216:
+            top = min(top, spare - 216)
+            return w, h, top, Panel(top + h + 16, 200), False
+        # Phone apps put buttons and text over the lowest part of a tall video.
+        low = 0.7 if self.height > 1.5 * self.width else 0.8
+        return w, h, top, Panel(self.height - 210 if self.wide else round(self.height * low), 190), True
 
 
 @dataclass(frozen=True)
@@ -89,16 +91,50 @@ def aspect_crop(box: Box, width: int, height: int, bias_y: float = 0.25) -> Box:
     return x, y, max(2, w - w % 2), max(2, h - h % 2)
 
 
+PREROLL = 10.0
+
+
+def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Path, name: str) -> Path:
+    """Draw the subtitles as one slideshow of images, timed in whole frames.
+
+    One input however many lines there are: a command per line would outgrow the limit on Windows.
+    """
+    blank = f"{name}_blank.png"
+    Image.new("RGBA", (width, bar.height)).save(work / blank)
+    rows, at = [], 0
+
+    def show(image: str, until: int) -> None:
+        nonlocal at
+        if until > at:
+            rows.append(f"file '{image}'\noption framerate {FPS}\nduration {(until - at) / FPS:.6f}\n")
+            at = until
+
+    for i, sub in enumerate(shot.subs):
+        # The first frame at or after each time, so back-to-back subtitles never share a frame.
+        start, end = (min(shot.frames, math.ceil(t * FPS - 1e-6)) for t in (sub.start, sub.end))
+        show(blank, start)
+        image = f"{name}_sub{i}.png"
+        overlay.subtitle(sub, width, bar.height, outline=outline).save(work / image)
+        show(image, end)
+    show(blank, shot.frames + 1)
+    path = work / f"{name}_subs.txt"
+    path.write_text("ffconcat version 1.0\n" + "".join(rows), encoding="utf-8")
+    return path
+
+
 def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: str) -> Path:
     W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
+    # Start early, on the frame grid: in footage with uneven frames, the picture on screen at
+    # the cut can be seconds old, and its sound may not start where the picture does.
+    pre = math.floor(min(shot.start, PREROLL) * FPS) / FPS
     inputs: list[str | Path] = [
         "-ss",
-        f"{shot.start:.3f}",
+        f"{shot.start - pre:.4f}",
         "-t",
-        f"{shot.end - shot.start + 0.2:.3f}",
+        f"{pre + shot.duration + 0.2:.4f}",
         "-i",
-        shot.src,
+        shot.src.resolve(),
     ]
     count = 1
 
@@ -110,7 +146,10 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
 
     look = "hue=s=0,eq=contrast=1.2:brightness=-0.02" if shot.bw else "null"
     graph = [f"color=c=black:s={W}x{H}:r={FPS}:d={dur}[bg]"]
-    base = f"[0:v]setpts=PTS-STARTPTS,fps={FPS},setsar=1"
+    base = (
+        f"[0:v:{info.stream}]fps={FPS}:start_time=0,tpad=stop_mode=clone:stop_duration={dur},"
+        f"trim=start={pre:.4f},setpts=PTS-STARTPTS,{','.join(upright(info, work))}"
+    )
 
     # Two stacked panels make no sense in a wide frame, so split shots show the whole picture there.
     if shot.layout == "split" and not canvas.wide:
@@ -121,7 +160,7 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
             graph.append(f"{base},split=2[c0][s0]")
         else:
             still = work / f"{name}_still.png"
-            grab_frame(shot.src, shot.scr_still_at, still)
+            grab_frame(shot.src, shot.scr_still_at, still, info=info)
             i = add_input("-loop", "1", "-framerate", str(FPS), "-t", dur, "-i", still)
             graph.append(f"{base}[c0]")
             screen_in = f"[{i}:v]"
@@ -134,34 +173,27 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
                 f"{source}crop={w}:{h}:{x}:{y},scale={W}:{panel.height}:flags=lanczos,setsar=1,{look}[{label}]"
             )
         graph += [f"[bg][cam]overlay=0:{cam.y}[v0]", f"[v0][scr]overlay=0:{screen.y}[v1]"]
-        tag_y = screen.y + 24
+        tag_y, outline = screen.y + 24, False
     else:
-        w, h, top, bar = canvas.fit(info)
+        w, h, top, bar, outline = canvas.fit(info)
         graph.append(f"{base},scale={w}:{h}:flags=lanczos,setsar=1,{look}[pic]")
         graph.append(f"[bg][pic]overlay={(W - w) // 2}:{top}[v1]")
         tag_y = top + 24
 
-    images: list[tuple[Path, int, int, float, float]] = []
+    last = "v1"
     if shot.context_tag:
         path = work / f"{name}_tag.png"
         overlay.tag(shot.context_tag, W - 56).save(path)
-        images.append((path, 28, tag_y, 0.0, shot.duration))
-    for i, sub in enumerate(shot.subs):
-        path = work / f"{name}_sub{i}.png"
-        overlay.subtitle(sub, W, bar.height, outline=canvas.wide).save(path)
-        images.append((path, 0, bar.y, sub.start, min(sub.end, shot.duration)))
-
-    last = "v1"
-    for n, (path, x, y, start, end) in enumerate(images):
-        # A single frame is enough: overlay repeats it until the main video ends.
-        i = add_input("-i", path)
-        # Half-open interval, so back-to-back subtitles never share a frame.
-        graph.append(f"[{last}][{i}:v]overlay={x}:{y}:enable='gte(t,{start:.3f})*lt(t,{end:.3f})'[o{n}]")
-        last = f"o{n}"
+        graph.append(f"[{last}][{add_input('-i', path)}:v]overlay=28:{tag_y}[tagged]")
+        last = "tagged"
+    if shot.subs:
+        i = add_input("-f", "concat", "-safe", "0", "-i", _subtitle_track(shot, W, bar, outline, work, name))
+        graph.append(f"[{last}][{i}:v]overlay=0:{bar.y}[subbed]")
+        last = "subbed"
     graph.append(f"[{last}]format=yuv420p[vout]")
 
     if info.has_audio:
-        audio = "[0:a:0]asetpts=PTS-STARTPTS,"
+        audio = f"[0:a:{info.audio}]aresample=48000:async=1:first_pts=0,atrim=start={pre:.4f},asetpts=PTS-STARTPTS,"
     else:
         audio = f"[{add_input('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]"
     # Pad then trim to the exact picture length. The tiny fades hide clicks at the cuts.
@@ -175,7 +207,7 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
     ffmpeg(
         *inputs, "-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]",
         "-frames:v", str(shot.frames), "-c:v", "libx264", "-crf", "12", "-preset", "veryfast",
-        "-c:a", "pcm_s16le", out,
+        "-c:a", "pcm_s16le", out, cwd=work,
     )  # fmt: skip
     return out
 
@@ -197,11 +229,11 @@ def _loudness_filter(listing: Path) -> str:
 
 def contact_sheet(video: Path, times: list[float], out: Path, tile: tuple[int, int]) -> None:
     """Paste frames side by side, each labelled with its time."""
-    sheet = Image.new("RGB", (tile[0] * len(times), tile[1]))
+    sheet, info = Image.new("RGB", (tile[0] * len(times), tile[1])), probe(video)
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         for i, t in enumerate(times):
             frame = Path(tmp) / f"{i}.jpg"
-            grab_frame(video, t, frame, quality=3)
+            grab_frame(video, t, frame, 3, info)
             with Image.open(frame) as im:
                 im.thumbnail(tile)
                 sheet.paste(im, (i * tile[0] + (tile[0] - im.width) // 2, (tile[1] - im.height) // 2))
@@ -232,6 +264,19 @@ def check_outputs(spec: Spec, out_dir: Path, name: str) -> None:
                 )
 
 
+def check_text(spec: Spec, ratio: str) -> None:
+    """Find subtitles that are too long for the screen before rendering anything."""
+    canvas, problems = Canvas.of(ratio), []
+    for i, shot in enumerate(spec.shots):
+        for j, sub in enumerate(shot.subs):
+            try:
+                overlay.subtitle(sub, canvas.width, canvas.bar_height if shot.layout == "split" else 190)
+            except SplitclipError as e:
+                problems.append(f"shots[{i}].subs[{j}]: {e}")
+    if problems:
+        raise SpecError(problems)
+
+
 def render(
     spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None, ratio: str = "", name: str = ""
 ) -> RenderResult:
@@ -240,6 +285,7 @@ def render(
     name = name or spec.id
     check_outputs(spec, out_dir, name)
     infos = check_sources(spec, probe)
+    check_text(spec, ratio or spec.format)
     out_dir.mkdir(parents=True, exist_ok=True)
     result = RenderResult(**_outputs(out_dir, name), duration=spec.duration)
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
@@ -251,12 +297,14 @@ def render(
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         log("joining shots")
+        part = out_dir / f".{name}.part.mp4"  # a failed render must not damage an earlier one
         ffmpeg(
             "-f", "concat", "-safe", "0", "-i", listing,
             "-af", _loudness_filter(listing),
             "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", result.video,
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
         )  # fmt: skip
+        part.replace(result.video)
     result.srt.write_text(srt.dump(srt.from_spec(spec)), encoding="utf-8")
     last = max(0.0, spec.duration - 0.1)
     cover_at = spec.duration / 2 if spec.cover_at is None else spec.cover_at

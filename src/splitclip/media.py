@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import SplitclipError
+from .errors import Cancelled, SplitclipError
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,10 @@ class MediaInfo:
     height: int
     duration: float
     has_audio: bool
+    stream: int = 0  # which video stream: cover art can come first
+    sar: float = 1.0  # shape of one stored pixel; width and height above are already corrected
+    transfer: str = ""  # "pq" or "hlg" for HDR
+    audio: int = 0  # which audio track: the one players choose, so words and sound match
 
 
 def find_ffmpeg() -> str | None:
@@ -45,17 +52,82 @@ def require(tool: str) -> str:
     return path
 
 
-def run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+_job = threading.local()
+
+
+def cancel_with(event: threading.Event) -> None:
+    """Let `event` stop whatever this thread runs from now on."""
+    _job.cancel = event
+
+
+def check_cancelled() -> None:
+    event = getattr(_job, "cancel", None)
+    if event and event.is_set():
+        raise Cancelled("Stopped")
+
+
+def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     """Run a command, turning a failure into a readable error."""
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    check_cancelled()
+    pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
+    with subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd) as child:
+        while True:
+            try:
+                out, err = child.communicate(timeout=0.3 if getattr(_job, "cancel", None) else None)
+                break
+            except subprocess.TimeoutExpired:
+                try:
+                    check_cancelled()
+                except Cancelled:
+                    child.kill()
+                    child.communicate()
+                    raise
+            except BaseException:
+                child.kill()
+                raise
+    proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
     if proc.returncode != 0:
         tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
         raise SplitclipError(f"{Path(cmd[0]).name} failed with exit code {proc.returncode}:\n{tail}")
     return proc
 
 
-def ffmpeg(*args: str | Path) -> None:
-    run([require("ffmpeg"), "-nostdin", "-y", "-loglevel", "error", *map(str, args)])
+def ffmpeg(*args: str | Path, cwd: Path | None = None) -> None:
+    run([require("ffmpeg"), "-nostdin", "-y", "-loglevel", "error", *map(str, args)], cwd)
+
+
+def _measure(path: Path) -> float:
+    """The length of a file whose header doesn't say, such as a recording made by a browser."""
+    cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path.resolve()), "-c", "copy", "-f", "null", "-"]
+    times = re.findall(r"time=(\d+):(\d+):([\d.]+)", run(cmd).stderr)
+    return int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
+
+
+def _info(
+    path: Path, size: tuple[int, int], sar: tuple[int, int], rotation: float, duration: float, stream: int, trc: str,
+    tracks: list[bool],
+) -> MediaInfo:  # fmt: skip
+    """ffmpeg turns phone footage upright, so everything here describes the upright, square-pixel picture."""
+    width, height = size
+    num, den = sar if sar[0] and sar[1] else (1, 1)
+    if round(rotation) % 180:
+        width, height, num, den = height, width, den, num
+    transfer = {"smpte2084": "pq", "arib-std-b67": "hlg"}.get(trc, "")
+    return MediaInfo(
+        width=round(width * num / den / 2) * 2 if num != den else width,
+        height=height,
+        duration=duration or _measure(path),
+        has_audio=bool(tracks),
+        stream=stream,
+        sar=num / den,
+        transfer=transfer,
+        audio=tracks.index(True) if True in tracks else 0,
+    )
+
+
+def _pair(text: str) -> tuple[int, int]:
+    a, _, b = text.partition(":")
+    return (int(a), int(b)) if a.isdigit() and b.isdigit() else (1, 1)
 
 
 def _probe_with_ffmpeg(path: Path) -> MediaInfo:
@@ -63,18 +135,22 @@ def _probe_with_ffmpeg(path: Path) -> MediaInfo:
     cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path)]
     text = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
     streams = [line for line in text.splitlines() if re.match(r"\s*Stream #", line)]
-    # Cover art in audio files is listed as a video stream too.
-    video = next((s for s in streams if ": Video:" in s and "attached pic" not in s), "")
-    size = re.search(r"\b(\d{2,5})x(\d{2,5})\b", video)
-    if not size:
+    videos = [s for s in streams if ": Video:" in s]
+    # Cover art is listed as a video stream too.
+    index = next((i for i, s in enumerate(videos) if "attached pic" not in s), None)
+    video = "" if index is None else videos[index]
+    size = re.search(r"\b(\d{1,5})x(\d{1,5})\b", video.split(": Video:")[-1])
+    if index is None or not size:
         raise SplitclipError(f"No video stream in {path}")
-    width, height = int(size[1]), int(size[2])
     rotation = re.search(r"rotation of (-?[\d.]+) degrees", text)
-    if rotation and round(float(rotation[1])) % 180:
-        width, height = height, width
+    sar = re.search(r"\bSAR (\d+:\d+)", video)
+    trc = re.search(r"smpte2084|arib-std-b67", video)
     clock = re.search(r"Duration: (\d+):(\d+):([\d.]+)", text)
     seconds = int(clock[1]) * 3600 + int(clock[2]) * 60 + float(clock[3]) if clock else 0.0
-    return MediaInfo(width, height, seconds, any(": Audio:" in s for s in streams))
+    return _info(
+        path, (int(size[1]), int(size[2])), _pair(sar[1]) if sar else (1, 1), float(rotation[1]) if rotation else 0,
+        seconds, index, trc[0] if trc else "", ["(default)" in s for s in streams if ": Audio:" in s],
+    )  # fmt: skip
 
 
 def probe(path: Path) -> MediaInfo:
@@ -82,27 +158,111 @@ def probe(path: Path) -> MediaInfo:
         raise SplitclipError(f"Video not found: {path}")
     if not shutil.which("ffprobe"):
         return _probe_with_ffmpeg(path)
-    entries = "format=duration:stream=codec_type,width,height:stream_side_data=rotation"
-    out = run([require("ffprobe"), "-v", "error", "-show_entries", entries, "-of", "json", str(path)]).stdout
+    entries = (
+        "format=duration:stream=codec_type,width,height,sample_aspect_ratio,color_transfer"
+        ":stream_disposition=attached_pic,default:stream_side_data=rotation"
+    )
+    out = run([require("ffprobe"), "-v", "error", "-show_entries", entries, "-of", "json", str(path.resolve())]).stdout
     data = json.loads(out)
     streams = data.get("streams", [])
-    video = next((s for s in streams if s.get("codec_type") == "video"), None)
-    if video is None:
+    videos = [s for s in streams if s.get("codec_type") == "video"]
+    index = next((i for i, s in enumerate(videos) if not s.get("disposition", {}).get("attached_pic")), None)
+    if index is None or not videos[index].get("width"):
         raise SplitclipError(f"No video stream in {path}")
-    width, height = int(video["width"]), int(video["height"])
-    # ffmpeg applies the rotation flag of phone footage, so crops refer to the rotated picture.
-    rotation = next((s["rotation"] for s in video.get("side_data_list", []) if "rotation" in s), 0)
-    if int(rotation) % 180:
-        width, height = height, width
-    return MediaInfo(
-        width=width,
-        height=height,
-        duration=float(data.get("format", {}).get("duration") or 0),
-        has_audio=any(s.get("codec_type") == "audio" for s in streams),
+    video = videos[index]
+    return _info(
+        path,
+        (int(video["width"]), int(video["height"])),
+        _pair(video.get("sample_aspect_ratio", "")),
+        float(next((s["rotation"] for s in video.get("side_data_list", []) if "rotation" in s), 0)),
+        float(data.get("format", {}).get("duration") or 0),
+        index,
+        video.get("color_transfer", ""),
+        [bool(s.get("disposition", {}).get("default")) for s in streams if s.get("codec_type") == "audio"],
     )
 
 
-def grab_frame(video: Path, at: float, out: Path, quality: int = 2) -> None:
-    ffmpeg("-ss", f"{at:.3f}", "-i", video, "-frames:v", "1", "-q:v", str(quality), out)
-    if not out.is_file():
-        raise SplitclipError(f"Could not read a frame at {at:.2f}s from {video}")
+LUT = "sdr.cube"
+LUT_SIZE = 33
+
+
+def _to_nits(value: float, transfer: str) -> float:
+    if transfer == "pq":
+        p = value ** (1 / 78.84375)
+        return 10000 * (max(p - 0.8359375, 0) / (18.8515625 - 18.6875 * p)) ** (1 / 0.1593017578125)
+    a, b, c = 0.17883277, 0.28466892, 0.55991073
+    return value * value / 3 if value <= 0.5 else (math.exp((value - c) / a) + b) / 12  # scene light, 0 to 1
+
+
+def write_sdr_lut(path: Path, transfer: str) -> None:
+    """A colour table from HDR (BT.2020) to ordinary video (BT.709).
+
+    ffmpeg's own tone mapping needs a library that many builds leave out; every build has `lut3d`.
+    """
+    steps = [_to_nits(i / (LUT_SIZE - 1), transfer) for i in range(LUT_SIZE)]
+    knee, peak = 0.7, 1000 / 203  # 203 nits is where HDR puts ordinary white
+    top = (peak - knee) / (1 - knee)
+
+    def tone(x: float) -> float:
+        if x <= knee:
+            return x
+        t = min((x - knee) / (1 - knee), top)
+        return knee + (1 - knee) * t * (1 + t / top**2) / (1 + t)
+
+    rows = [f"LUT_3D_SIZE {LUT_SIZE}"]
+    for b in steps:
+        for g in steps:
+            for r in steps:
+                gain = 1 / 203
+                if transfer == "hlg":  # scene light to a 1000 nit screen
+                    gain = 1000 * max(0.2627 * r + 0.678 * g + 0.0593 * b, 1e-9) ** 0.2 / 203
+                x, y, z = r * gain, g * gain, b * gain
+                rgb = (
+                    1.6605 * x - 0.5876 * y - 0.0728 * z,
+                    -0.1246 * x + 1.1329 * y - 0.0083 * z,
+                    -0.0182 * x - 0.1006 * y + 1.1187 * z,
+                )
+                high = max(*rgb, 1e-9)
+                scale = tone(high) / high
+                rows.append(" ".join(f"{min(max(c * scale, 0), 1) ** (1 / 2.2):.5f}" for c in rgb))
+    path.write_text("\n".join(rows) + "\n", encoding="ascii")
+
+
+def upright(info: MediaInfo, work: Path) -> list[str]:
+    """Filters that give square pixels and ordinary colours. Run ffmpeg in `work`: the colour table is there."""
+    steps = []
+    if info.sar != 1:
+        steps.append(f"scale={info.width}:{info.height}")
+    if info.transfer:
+        if not (work / LUT).exists():
+            write_sdr_lut(work / LUT, info.transfer)
+        steps.append(
+            f"scale=in_color_matrix=bt2020:in_range=tv,format=gbrp10le,lut3d=file={LUT}:interp=tetrahedral,"
+            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        )
+    return [*steps, "setsar=1"]
+
+
+def grab_frame(video: Path, at: float, out: Path, quality: int = 2, info: MediaInfo | None = None) -> None:
+    """Save the picture on screen at `at`, or the last one if the picture ends before that."""
+    info, error = info or probe(video), None
+    with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
+        look = ",".join(upright(info, Path(tmp)))
+        # Starting a little early finds a frame that is still on screen when the next one comes late.
+        # Some recordings can only be entered every ten seconds or so, hence the second try.
+        for back in dict.fromkeys(min(at, seconds) for seconds in (2.0, 15.0, 120.0)):
+            chain = f"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration=130,trim=start={back:.3f},{look}"
+            try:
+                ffmpeg(
+                    "-ss", f"{at - back:.3f}", "-t", f"{back + 0.5:.3f}", "-i", video.resolve(),
+                    "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
+                    "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(), cwd=Path(tmp),
+                )  # fmt: skip
+            except Cancelled:
+                raise
+            except SplitclipError as e:
+                error = e
+            if out.is_file():
+                return
+    raise SplitclipError(f"Could not read a frame at {at:.2f}s from {video}") from error

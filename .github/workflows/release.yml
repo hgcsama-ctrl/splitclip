@@ -24,6 +24,15 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: test -f "dist/splitclip-${TAG#v}.tar.gz"
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - run: bash tests/smoke.sh dist/*.whl
+      - name: Run the tests from the source package
+        run: |
+          mkdir /tmp/sdist
+          tar -xzf dist/*.tar.gz -C /tmp/sdist --strip-components=1
+          cd /tmp/sdist
+          pip install -e ".[dev]"
+          pytest
       - uses: actions/upload-artifact@v7
         with:
           name: dist

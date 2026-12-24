@@ -24,8 +24,8 @@ _TOKENS = re.compile(r"[!-~\u00a1-\u024f]+\s*|\s+|.", re.S)
 _NO_LINE_START = set("，。！？、；：”’）》」』…,.!?;:)")
 
 
-def wrap(text: str, size: int, width: int) -> list[str]:
-    font = fonts.load(size)
+def wrap(text: str, size: int, width: int, face: fonts.Face | None = None) -> list[str]:
+    font = fonts.load(size, face)
     lines, line = [], ""
     for token in _TOKENS.findall(text):
         if line and token[0] not in _NO_LINE_START and font.getlength((line + token).rstrip()) > width:
@@ -35,12 +35,12 @@ def wrap(text: str, size: int, width: int) -> list[str]:
     return [*lines, line.rstrip()]
 
 
-def fit(text: str, width: int, size: int, smallest: int) -> tuple[int, list[str]]:
+def fit(text: str, width: int, size: int, smallest: int, face: fonts.Face | None = None) -> tuple[int, list[str]]:
     """Shrink to one line if that stays readable, otherwise wrap at a middle size."""
     for s in range(size, smallest - 1, -1):
-        if fonts.load(s).getlength(text) <= width:
+        if fonts.load(s, face).getlength(text) <= width:
             return s, [text]
-    return smallest, wrap(text, smallest, width)
+    return smallest, wrap(text, smallest, width, face)
 
 
 def subtitle(sub: Sub, width: int, height: int, outline: bool = False) -> Image.Image:
@@ -49,13 +49,17 @@ def subtitle(sub: Sub, width: int, height: int, outline: bool = False) -> Image.
     `outline` adds a dark edge, for text that sits on the picture instead of a black bar.
     """
     prefix = speaker_prefix(sub.speaker, sub.text)
+    main, face = fonts.pick(prefix + sub.text)
+    if not main.startswith(prefix):
+        prefix = ""
+    second, second_face = fonts.pick(sub.translation) if sub.translation else ("", None)
     inner = width - 2 * MARGIN
     biggest = 50
     while True:
-        size, lines = fit(prefix + sub.text, inner, biggest, min(biggest, 36))
+        size, lines = fit(main, inner, biggest, min(biggest, 36), face)
         small, small_lines = (0, [])
-        if sub.translation:
-            small, small_lines = fit(sub.translation, inner, min(32, biggest), min(24, biggest))
+        if second:
+            small, small_lines = fit(second, inner, min(32, biggest), min(24, biggest), second_face)
         lead, small_lead = round(size * 1.25), round(small * 1.35)
         gap = 8 if small_lines else 0
         total = lead * len(lines) + gap + small_lead * len(small_lines)
@@ -69,7 +73,7 @@ def subtitle(sub: Sub, width: int, height: int, outline: bool = False) -> Image.
     draw = ImageDraw.Draw(img)
     edge = {"stroke_width": 4, "stroke_fill": (0, 0, 0, 230)} if outline else {}
     y = (height - total) / 2
-    font = fonts.load(size)
+    font = fonts.load(size, face)
     for i, line in enumerate(lines):
         x = (width - font.getlength(line)) / 2
         mid = y + lead / 2
@@ -83,15 +87,17 @@ def subtitle(sub: Sub, width: int, height: int, outline: bool = False) -> Image.
     y += gap
     for line in small_lines:
         colour = (235, 238, 245) if outline else TRANSLATION
-        draw.text((width / 2, y + small_lead / 2), line, font=fonts.load(small), fill=colour, anchor="mm", **edge)
+        font = fonts.load(small, second_face)
+        draw.text((width / 2, y + small_lead / 2), line, font=font, fill=colour, anchor="mm", **edge)
         y += small_lead
     return img
 
 
 def tag(text: str, max_width: int) -> Image.Image:
     """A small dark label for context, such as what is on screen."""
-    size, lines = fit(text, max_width - 28, 26, 18)
-    font = fonts.load(size)
+    text, face = fonts.pick(text)
+    size, lines = fit(text, max_width - 28, 26, 18, face)
+    font = fonts.load(size, face)
     lead = round(size * 1.3)
     width = round(max(font.getlength(line) for line in lines)) + 28
     height = lead * len(lines) + 14

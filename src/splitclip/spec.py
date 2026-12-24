@@ -110,6 +110,14 @@ class _Reader:
             return ""
         return " ".join(value.split())
 
+    def path(self, obj: dict[str, Any], key: str, where: str) -> str:
+        """Like `text`, but a file name keeps its spaces."""
+        value = obj.get(key, "")
+        if not isinstance(value, str):
+            self.fail(where, f"`{key}` must be text (got {value!r})")
+            return ""
+        return value
+
     def choice(self, obj: dict[str, Any], key: str, options: tuple[str, ...], default: str, where: str) -> str:
         value = obj.get(key, default)
         if value not in options:
@@ -175,7 +183,7 @@ def _parse_shot(r: _Reader, raw: Any, index: int, top: dict[str, Any], base: Pat
         r.fail(where, "must be an object")
         return None
     r.unknown(raw, _SHOT_KEYS, where)
-    src = r.text(raw, "src", where) or r.text(top, "src", "spec")
+    src = r.path(raw, "src", where) or r.path(top, "src", "spec")
     if not src:
         r.fail(where, "`src` is required, here or at the top level")
     start, end = r.number(raw, "start", where), r.number(raw, "end", where)

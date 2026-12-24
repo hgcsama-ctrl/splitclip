@@ -25,6 +25,8 @@ jobs:
       - run: ruff format --check .
       - run: python -m build
       - run: twine check --strict dist/*
+      - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
+      - run: bash tests/smoke.sh dist/*.whl
 
   test:
     strategy:

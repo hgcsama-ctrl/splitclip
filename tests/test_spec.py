@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ from jsonschema import Draft202012Validator
 
 from splitclip import __version__
 from splitclip.demo import SPEC
+from splitclip.formats import CHOICES
 from splitclip.media import MediaInfo
 from splitclip.spec import SpecError, check_sources, load_spec, parse_spec
 
@@ -106,3 +108,21 @@ def test_versions_agree():
     root = Path(__file__).parent.parent
     for name in ("orca-plugin.json", ".claude-plugin/plugin.json"):
         assert json.loads((root / name).read_text(encoding="utf-8"))["version"] == __version__
+    # Agents and the Orca plugin ask for the newest minor version, so they never meet an unknown command.
+    minor = __version__.rpartition(".")[0]
+    for name in ("skills/splitclip/SKILL.md", "integrations/orca/worker.ts"):
+        assert f"splitclip[all]>={minor}" in (root / name).read_text(encoding="utf-8")
+
+
+def test_docs_can_be_pasted():
+    """A comment after a command breaks in zsh, the default shell on macOS."""
+    root = Path(__file__).parent.parent
+    for name in ("README.md", "README.zh-CN.md", "CONTRIBUTING.md", "docs/spec.md"):
+        blocks = re.findall(r"```(?:bash|powershell)\n(.*?)```", (root / name).read_text(encoding="utf-8"), re.S)
+        assert blocks or name == "docs/spec.md"
+        assert not [line for block in blocks for line in block.splitlines() if re.search(r"(^|\s)#", line)]
+
+
+def test_schema_knows_every_format():
+    schema = json.loads((Path(__file__).parent.parent / "docs/spec.schema.json").read_text(encoding="utf-8"))
+    assert schema["properties"]["format"]["enum"] == list(CHOICES)

@@ -9,6 +9,10 @@ from .spec import Spec
 
 _TIME = re.compile(r"(\d+):(\d+):(\d+)[,.](\d{1,3})\s*-->\s*(\d+):(\d+):(\d+)[,.](\d{1,3})")
 
+# Styling some programs write: <i>, <font color=...>, {\\an8}.
+_TAGS = re.compile(r"</?[a-zA-Z][^>]*>|\{\\[^}]*\}")
+_EAST_ASIAN = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
 
 @dataclass(frozen=True)
 class Cue:
@@ -36,10 +40,26 @@ def parse(text: str) -> list[Cue]:
         for i, line in enumerate(lines):
             if m := _TIME.search(line):
                 g = m.groups()
-                body = tuple(x.strip() for x in lines[i + 1 :] if x.strip())
+                body = tuple(x for y in lines[i + 1 :] if (x := _TAGS.sub("", y).strip()))
                 cues.append(Cue(_seconds(*g[:4]), _seconds(*g[4:]), body))
                 break
     return cues
+
+
+def two_languages(cues: list[Cue]) -> bool:
+    """Whether second lines are translations, rather than the rest of a long line."""
+    pairs = [c.lines for c in cues if len(c.lines) == 2]
+    mixed = sum(bool(_EAST_ASIAN.search(a)) != bool(_EAST_ASIAN.search(b)) for a, b in pairs)
+    return bool(pairs) and mixed * 2 > len(pairs)
+
+
+def join(lines: tuple[str, ...]) -> str:
+    """Put a wrapped line back together."""
+    text = ""
+    for line in lines:
+        close = text and _EAST_ASIAN.search(text[-1]) and _EAST_ASIAN.search(line[:1])
+        text += line if close or not text else " " + line
+    return text
 
 
 def dump(cues: list[Cue]) -> str:

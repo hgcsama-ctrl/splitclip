@@ -139,7 +139,7 @@ def test_every_canvas_adds_up():
         assert cam.height + bar.height + screen.height == canvas.height
         assert cam.height % 2 == screen.height % 2 == 0
         for source in (info, MediaInfo(1080, 1920, 1.0, True), MediaInfo(640, 480, 1.0, True)):
-            w, h, top, subs = canvas.fit(source)
+            w, h, top, subs, over = canvas.fit(source)
             assert top >= 0 and top + h <= canvas.height and w <= canvas.width
             assert subs.y + subs.height <= canvas.height
 

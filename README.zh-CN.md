@@ -7,6 +7,7 @@
 [![CI](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml/badge.svg)](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/hgcsama)
 
 <img src="docs/assets/demo.gif" width="270" alt="竖屏短片：上面是主播镜头，中间是中英双语字幕，下面是屏幕画面">
 
@@ -113,6 +114,10 @@ cp -r splitclip/skills/splitclip ~/.claude/skills/
 ## 参与贡献
 
 欢迎提 issue 和 pull request，环境搭建和测试见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 支持作者
+
+splitclip 免费开源，由一个人维护。如果它帮你省下了一晚上的剪辑时间，欢迎[请我喝杯咖啡 ☕](https://buymeacoffee.com/hgcsama)。点个 star 或提个 bug 也是很大的帮助。
 
 ## 许可证
 

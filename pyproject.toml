@@ -31,6 +31,7 @@ splitclip = "splitclip.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/hgcsama-ctrl/splitclip"
+Funding = "https://buymeacoffee.com/hgcsama"
 Issues = "https://github.com/hgcsama-ctrl/splitclip/issues"
 Changelog = "https://github.com/hgcsama-ctrl/splitclip/blob/main/CHANGELOG.md"
 

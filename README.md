@@ -7,6 +7,7 @@ English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/REA
 [![CI](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml/badge.svg)](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/hgcsama)
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/demo.gif" width="270" alt="A vertical clip: streamer camera on top, Chinese and English subtitles in the middle, the screen below">
 
@@ -113,6 +114,10 @@ Use videos you own or have permission to use. Credit the creator, and follow the
 ## Contributing
 
 Bug reports and pull requests are welcome. [CONTRIBUTING.md](https://github.com/hgcsama-ctrl/splitclip/blob/main/CONTRIBUTING.md) covers setup and tests.
+
+## Support
+
+splitclip is free, open source and maintained by one person. If it saved you an evening of editing, you can [buy me a coffee ☕](https://buymeacoffee.com/hgcsama). Starring the repo or reporting a bug helps too.
 
 ## License
 

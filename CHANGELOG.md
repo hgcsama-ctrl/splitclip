@@ -4,7 +4,9 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 ## Unreleased
 
-First public version, 0.1.0:
+## 0.1.0 - 2026-12-24
+
+First public version:
 
 - `render`: `split` and `fit` layouts, bilingual subtitles, speaker names, emphasis, context tags, stills, black and white, loudness, cover and contact sheet.
 - `validate`: reports every problem in a spec at once, including crops and times that don't fit the source video.

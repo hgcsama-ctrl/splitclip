@@ -55,11 +55,12 @@ Don't commit footage, music, sound effects, emotes or fonts you don't own. Tests
 | `demo.py` | Draw the sample video |
 | `cli.py`, `errors.py` | Commands, output and errors |
 | `skill.py`, `skills/splitclip/SKILL.md` | The skill for coding agents |
+| `.codex-plugin/` | Plugin for Codex and the ChatGPT desktop app. The ZIP for [OpenAI's plugin directory](https://platform.openai.com/plugins) is `git archive --prefix=splitclip/ -o splitclip-plugin.zip HEAD .codex-plugin skills docs/assets/icon.png LICENSE` |
 | `integrations/orca/` | Orca plugin. Test it with `orca plugin test .` and `orca plugin check .` |
 
 ## Releasing (maintainer)
 
-1. Set the new version in `src/splitclip/__init__.py`, `orca-plugin.json` and `.claude-plugin/plugin.json`, and date its section in `CHANGELOG.md`. If agents need the new version, raise the minimum in `skills/splitclip/SKILL.md` and `integrations/orca/worker.ts` too. Merge to `main`.
+1. Set the new version in `src/splitclip/__init__.py`, `orca-plugin.json`, `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`, and date its section in `CHANGELOG.md`. If agents need the new version, raise the minimum in `skills/splitclip/SKILL.md` and `integrations/orca/worker.ts` too. Merge to `main`.
 2. Publish a GitHub release with the tag `v<version>`. The Release workflow builds the package, installs and tests it, and uploads it to PyPI.
 
 Links in `README.md` must be absolute, because PyPI shows the same file.

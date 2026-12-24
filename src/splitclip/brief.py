@@ -53,11 +53,14 @@ def _load(folder: Path) -> tuple[dict[str, Any], list[srt.Cue]]:
     return spec, cues
 
 
+def _look_size(width: int, height: int) -> tuple[int, int]:
+    w, h = 960, round(960 * height / width)
+    return (w, h) if h <= 720 else (round(720 * width / height), 720)
+
+
 def look_sheet(video: Path, width: int, height: int, duration: float, out: Path) -> None:
     """One frame with a ruler in source pixels, and four small ones from the rest of the video."""
-    w, h = 960, round(960 * height / width)
-    if h > 720:
-        w, h = round(720 * width / height), 720
+    w, h = _look_size(width, height)
     small = (w // 4, h // 4)
     sheet = Image.new("RGB", (w, h + small[1]))
     for i, part in enumerate((0.5, 0.1, 0.3, 0.7, 0.9)):
@@ -256,6 +259,19 @@ def read_answer(text: str, spec: dict[str, Any], cues: list[srt.Cue]) -> dict[st
     return project
 
 
+def check_boxes(cam: list[int], screen: list[int], width: int, height: int) -> None:
+    """Refuse boxes measured in pixels of the smaller look.jpg: they would show the wrong part of the video."""
+    w, h = _look_size(width, height)
+    scale = width / w
+    right, bottom = (max(box[i] + box[i + 2] for box in (cam, screen)) for i in (0, 1))
+    if scale >= 1.5 and right <= w and bottom <= h:
+        fixed = [",".join(str(round(n * scale)) for n in box) for box in (cam, screen)]
+        raise SplitclipError(
+            f"CAM and SCREEN only cover the top left of the {width}x{height} video. Read the numbers off the ruler in "
+            f"{LOOK}, not its own pixels. Probably: CAM {fixed[0]} and SCREEN {fixed[1]}"
+        )
+
+
 def grow(box: list[int], ratio: float, width: int, height: int, avoid: list[int]) -> list[int]:
     """Widen or heighten a box towards `ratio` with picture from around it, so less gets trimmed.
 
@@ -312,21 +328,24 @@ def _numbers(numbers: list[int]) -> str:
     return ", ".join(map(str, numbers[:12])) + (" and more" if len(numbers) > 12 else "")
 
 
-def _notes(project: dict[str, Any]) -> list[str]:
-    """Signs that line numbers slipped: they look fine to every other check."""
+def _slips(project: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """Signs that the cut or the line numbers slipped, as problems and notes. Every other check passes them."""
     inside, outside = [], []
     for n, cue in enumerate(project["cues"], 1):
-        kept = any(min(cue["end"], s["end"]) - max(cue["start"], s["start"]) >= 0.3 for s in project["segments"])
+        shown = max(min(cue["end"], s["end"]) - max(cue["start"], s["start"]) for s in project["segments"])
+        kept = shown >= min(0.3, (cue["end"] - cue["start"]) / 2)
         if cue["translation"] and not kept:
             outside.append(n)
         if cue["text"] and not cue["translation"] and kept:
             inside.append(n)
-    notes = []
+    problems, notes = [], []
+    if outside:
+        cues = [project["cues"][n - 1] for n in outside]
+        where = f"line {_numbers(outside)} at {cues[0]['start']:.1f}-{cues[-1]['end']:.1f}"
+        problems.append(f"translated, but outside the cut: {where}. Extend CUT or fix the numbers")
     if inside and any(c["translation"] for c in project["cues"]):
         notes.append(f"no translation for lines {_numbers(inside)}")
-    if outside:
-        notes.append(f"these lines are outside the cut: {_numbers(outside)}")
-    return notes
+    return problems, notes
 
 
 def cut(
@@ -345,6 +364,8 @@ def cut(
     data = build_spec(project)
     infos = check_sources(parse_spec(data, folder.resolve()), probe)  # report mistakes before the slow part
     info = next(iter(infos.values()))
+    if project["layout"] == "split":
+        check_boxes(project["cam_crop"], project["scr_crop"], info.width, info.height)
     known = (folder / ORIGIN).read_text().split()[:1] if (folder / ORIGIN).is_file() else []
     if known and Path(old["src"]).is_absolute() and known != [origin(old["src"])]:
         raise SplitclipError("The video changed after its transcript was made. Run `splitclip brief` on it again.")
@@ -363,7 +384,8 @@ def cut(
         problems += [f"{done.video.name}: {p}" for p in audit(done.video).problems]
     check = out_dir / f"{spec.id}.{CHECK}"
     check_sheet([(o.video, o.duration) for o in outputs], check)
-    return CutResult(spec.duration, check, outputs, problems, _notes(project))
+    slips, notes = _slips(project)
+    return CutResult(spec.duration, check, outputs, slips + problems, notes)
 
 
 def describe(result: CutResult) -> str:

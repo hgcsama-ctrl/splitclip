@@ -1,0 +1,19 @@
+# Privacy
+
+splitclip runs on your computer. It has no account, no server of its own, no analytics and no ads. It never sends your videos, transcripts or usage to its maintainer.
+
+**What it keeps.** The transcript, preview pictures, settings and finished clips, in the folder you work in, until you delete them. The speech model stays in your user cache folder.
+
+**When it goes online:**
+
+- To install: your package manager downloads splitclip and the packages it needs from PyPI.
+- The first time it listens to a video: it downloads the speech model from Hugging Face, or from another address if you set one in `HF_ENDPOINT`.
+- When you give it a link: it asks that website for the video.
+
+These sites receive what every download sends, such as your IP address. splitclip does not send them your video files.
+
+**When an AI uses it.** ChatGPT, Codex, Claude Code and other agents read the transcript and a few still pictures from your video, to choose the moment, translate it and check the result. Their provider receives and keeps that under its own privacy policy. Deleting files on your computer does not delete the provider's copy. Don't give an agent a recording that shows passwords, bank details or other people's private information.
+
+**Without an AI.** Open the editor yourself by running `splitclip`, and write the translation yourself. Then nothing about your video leaves your computer. The editor's AI button only shows you text to copy.
+
+Questions: [open an issue](https://github.com/hgcsama-ctrl/splitclip/issues). Issues are public, so leave out private material. Report security problems [privately](https://github.com/hgcsama-ctrl/splitclip/security/advisories/new).

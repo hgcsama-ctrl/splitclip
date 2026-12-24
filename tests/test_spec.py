@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from jsonschema import Draft202012Validator
+from PIL import Image
 
 from splitclip import __version__
 from splitclip.demo import SPEC
@@ -106,12 +107,26 @@ def test_src_can_start_from_another_folder(tmp_path):
 
 def test_versions_agree():
     root = Path(__file__).parent.parent
-    for name in ("orca-plugin.json", ".claude-plugin/plugin.json"):
+    for name in ("orca-plugin.json", ".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
         assert json.loads((root / name).read_text(encoding="utf-8"))["version"] == __version__
     # Agents and the Orca plugin ask for the newest minor version, so they never meet an unknown command.
     minor = __version__.rpartition(".")[0]
     for name in ("skills/splitclip/SKILL.md", "integrations/orca/worker.ts"):
         assert f"splitclip[all]>={minor}" in (root / name).read_text(encoding="utf-8")
+
+
+def test_plugin_listing_fits_the_openai_directory():
+    """Its upload form only says so after the fact: developers.openai.com/plugins/deploy/submission-errors"""
+    root = Path(__file__).parent.parent
+    listing = json.loads((root / ".codex-plugin/plugin.json").read_text(encoding="utf-8"))["interface"]
+    assert len(listing["displayName"]) <= 30
+    assert len(listing["shortDescription"]) <= 30
+    assert len(listing["longDescription"]) <= 4000
+    assert len(listing["defaultPrompt"]) <= 3
+    assert all(len(prompt) <= 128 and "\n" not in prompt for prompt in listing["defaultPrompt"])
+    for name in ("logo", "composerIcon"):
+        with Image.open(root / listing[name]) as icon:
+            assert icon.width == icon.height >= 48
 
 
 def test_docs_can_be_pasted():

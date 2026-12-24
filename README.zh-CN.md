@@ -90,7 +90,14 @@ npx skills add hgcsama-ctrl/splitclip
 uvx --python 3.12 --from "splitclip[all]" splitclip skill --install
 ```
 
-Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 `/plugin install splitclip@splitclip`。
+也可以当插件装。Claude Code 里用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 `/plugin install splitclip@splitclip`。Codex 和 ChatGPT 桌面版用这两条：
+
+```bash
+codex plugin marketplace add hgcsama-ctrl/splitclip
+codex plugin add splitclip@splitclip
+```
+
+第一次用时 Codex 会请你批准，因为要下载约 600 MB，大头是语音模型。
 
 在放视频的文件夹里打开你的 Agent，直接说：「把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。」
 
@@ -101,8 +108,10 @@ Claude Code 还可以用 `/plugin marketplace add hgcsama-ctrl/splitclip`，再 
 | Claude Opus 5.6 | $0.40 | $0.20 | −49% |
 | Claude Sonnet 5.6 | $0.22 | $0.10 | −54% |
 | Claude Haiku 5.5 | $0.017 | $0.007 | −58% |
+| GPT-6.3-Astra（Codex） | $0.33 | $0.14 | −57% |
+| GPT-6.2-Sol（Codex） | $0.11 | $0.05 | −56% |
 
-每格是两次的平均值，[测法和原始数据](docs/benchmark.md)（英文）。
+每格是两次的平均值。最小的模型便宜，但更容易剪错。[测法和原始数据](docs/benchmark.md)（英文）。
 
 **Orca：** 这个仓库同时是一个 [Orca](https://github.com/stablyai/orca) 插件。在「设置 → 插件 → 添加插件 → 从 Git URL…」里填 `https://github.com/hgcsama-ctrl/splitclip`，侧边面板可以启动编辑器，也可以把活交给 Agent。
 

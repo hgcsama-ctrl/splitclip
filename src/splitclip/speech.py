@@ -81,6 +81,15 @@ def group_words(words: Iterable[tuple[float, float, str]], width: int = 42, seco
     return cues
 
 
+def _readable(cues: list[srt.Cue], seconds: float = 0.8) -> list[srt.Cue]:
+    """Keep a short word such as "Wait," on screen until it can be read, or until the next line."""
+    until = [c.start for c in cues[1:]] + [float("inf")]
+    return [
+        srt.Cue(c.start, max(c.end, round(min(c.start + seconds, end), 3)), c.lines)
+        for c, end in zip(cues, until, strict=False)
+    ]
+
+
 def _whisper_cpp(wav: Path, model: str, language: str, work: Path) -> list[srt.Cue]:
     if not Path(model).is_file():
         raise SplitclipError(f"Whisper model not found: {model}\nDownload a ggml model from {MODEL_URL}")
@@ -164,4 +173,4 @@ def transcribe(
         else:
             log("listening with faster-whisper (the first run downloads a model)")
             cues = _faster_whisper(wav, model or DEFAULT_MODEL, language, log)
-    return [c for c in cues if c.lines and not NOISE.fullmatch(" ".join(c.lines))]
+    return _readable([c for c in cues if c.lines and not NOISE.fullmatch(" ".join(c.lines))])

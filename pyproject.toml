@@ -43,7 +43,7 @@ path = "src/splitclip/__init__.py"
 
 [tool.hatch.build.targets.sdist]
 include = [
-  "src", "tests", "docs", "skills", "integrations", ".claude-plugin", "orca-plugin.json",
+  "src", "tests", "docs", "skills", "integrations", ".claude-plugin", ".codex-plugin", "orca-plugin.json",
   "README.md", "README.zh-CN.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE",
 ]
 

@@ -84,6 +84,12 @@ def test_words_become_readable_cues():
     assert [len(c.lines[0]) for c in speech.group_words(long)] == [21, 21, 8]
 
 
+def test_short_words_stay_long_enough_to_read():
+    cues = [srt.Cue(1.0, 1.2, ("Wait,",)), srt.Cue(3.0, 3.2, ("no",)), srt.Cue(3.5, 5.0, ("way.",))]
+    assert [c.end for c in speech._readable(cues)] == [1.8, 3.5, 5.0]
+    assert speech._readable([]) == []
+
+
 def test_noise_marks():
     assert speech.NOISE.fullmatch("[MUSIC]") and speech.NOISE.fullmatch("(applause)")
     assert not speech.NOISE.fullmatch("No! [laughs]")

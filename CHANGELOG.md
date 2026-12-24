@@ -2,6 +2,14 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.3.2 - 2026-12-25
+
+- **A plugin for Codex and the ChatGPT desktop app**, installed with two commands. See the README.
+- `cut` refuses camera and screen boxes that were measured on the small preview picture, and suggests the right numbers. Before, the clip showed the wrong part of the video.
+- `cut` reports a problem when a translated line falls outside the clip, such as a punchline just after the end.
+- Very short lines such as "Wait," stay on screen long enough to read.
+- A privacy page says what stays on your computer and what an AI sees.
+
 ## 0.3.1 - 2026-12-25
 
 - Asking an AI chat for a translation keeps the parts you already marked. Before, the AI's suggestion replaced them unless you changed the choice.

@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from splitclip import srt
-from splitclip.brief import _overview, brief, grow, read_answer
+from splitclip.brief import _overview, brief, check_boxes, grow, read_answer
 from splitclip.cli import main
 from splitclip.demo import write_demo
 from splitclip.errors import SplitclipError
@@ -130,9 +130,10 @@ def test_slipped_line_numbers_are_mentioned(tmp_path, capsys, monkeypatch):
     folder = prepared(tmp_path, CUES)
     (tmp_path / "a.txt").write_text("CUT 0:01-4\n1|你好\n3|再见\n", encoding="utf-8")
     args = ["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "50%d out")]
-    assert main([*args, "--name", "one"]) == 0 and main([*args, "--name", "two"]) == 0
+    assert main([*args, "--name", "one"]) == 1 and main([*args, "--name", "two"]) == 1
     text = capsys.readouterr().out
-    assert "note: no translation for lines 2" in text and "outside the cut: 3" in text
+    assert "note: no translation for lines 2" in text
+    assert "problem: translated, but outside the cut: line 3 at" in text
     assert {p.name for p in (tmp_path / "50%d out").glob("*.mp4")} == {"one-9x16.mp4", "two-9x16.mp4"}
 
 
@@ -142,6 +143,13 @@ def test_system_errors_are_ordinary_errors(tmp_path, capsys):
     (tmp_path / "a.txt").write_text("CUT 1-2")
     assert main(["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "file"), "--json"]) == 2
     assert "error" in json.loads(capsys.readouterr().out)
+
+
+def test_boxes_measured_on_the_small_picture_are_refused():
+    with pytest.raises(SplitclipError, match="CAM 0,680,470,400 and SCREEN 500,60,1372,960"):
+        check_boxes([0, 340, 235, 200], [250, 30, 686, 480], 1920, 1080)
+    check_boxes([0, 680, 470, 400], [500, 60, 1370, 960], 1920, 1080)
+    check_boxes([0, 0, 200, 200], [200, 0, 600, 500], 1000, 600)  # the picture is about as large as the video
 
 
 def test_boxes_grow_instead_of_losing_their_sides():

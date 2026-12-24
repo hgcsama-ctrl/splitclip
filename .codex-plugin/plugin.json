@@ -1,0 +1,32 @@
+{
+  "name": "splitclip",
+  "version": "0.3.2",
+  "description": "Cut long videos into short clips with bilingual subtitles, on your own computer.",
+  "author": { "name": "hgcsama-ctrl", "url": "https://github.com/hgcsama-ctrl" },
+  "homepage": "https://github.com/hgcsama-ctrl/splitclip",
+  "repository": "https://github.com/hgcsama-ctrl/splitclip",
+  "license": "MIT",
+  "keywords": ["video", "subtitles", "bilingual", "translation", "shorts", "vertical-video", "whisper", "ffmpeg"],
+  "skills": "./skills/",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "splitclip",
+    "shortDescription": "Short clips from long videos",
+    "longDescription": "Give it a video on your computer and say what you want. splitclip writes down what is said, the assistant picks the moment and translates it, and splitclip makes the finished clip with subtitles in one or two languages.\n\nFor streams, talks, podcasts and tutorials. It can put the speaker's camera above the screen, and you can ask for vertical, square and wide versions together. Every clip is checked for black frames, frozen picture, silence, loudness and overlapping subtitles.\n\nThe video file stays on your computer: splitclip listens, cuts and exports there. The assistant receives the transcript and a few still pictures, so that it can choose, translate and check.\n\nWorks in the ChatGPT desktop app and Codex. The first use downloads about 600 MB, mostly a speech model, and may ask for permission to go online. splitclip makes the files and does not post them. Use videos you have the right to use.",
+    "developerName": "hgcsama-ctrl",
+    "category": "Creativity",
+    "capabilities": ["Write subtitles", "Translate subtitles", "Cut and export video files"],
+    "websiteURL": "https://github.com/hgcsama-ctrl/splitclip",
+    "supportURL": "https://github.com/hgcsama-ctrl/splitclip/issues",
+    "privacyPolicyURL": "https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/privacy.md",
+    "defaultPrompt": [
+      "Make a 40 second vertical clip with English and Chinese subtitles from talk.mp4.",
+      "Find the funniest 30 seconds in stream.mp4 and add subtitles.",
+      "把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。"
+    ],
+    "brandColor": "#E8590C",
+    "brandColorDark": "#FF8A4C",
+    "composerIcon": "./docs/assets/icon.png",
+    "logo": "./docs/assets/icon.png"
+  }
+}

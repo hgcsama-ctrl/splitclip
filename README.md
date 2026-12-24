@@ -90,7 +90,14 @@ Without Node, this does the same:
 uvx --python 3.12 --from "splitclip[all]" splitclip skill --install
 ```
 
-In Claude Code you can also use `/plugin marketplace add hgcsama-ctrl/splitclip`, then `/plugin install splitclip@splitclip`.
+It is a plugin too. In Claude Code, use `/plugin marketplace add hgcsama-ctrl/splitclip`, then `/plugin install splitclip@splitclip`. For Codex and the ChatGPT desktop app:
+
+```bash
+codex plugin marketplace add hgcsama-ctrl/splitclip
+codex plugin add splitclip@splitclip
+```
+
+Codex asks for permission the first time, because splitclip downloads about 600 MB, most of it the speech model.
 
 Open your agent in the folder with the video, then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
 
@@ -101,8 +108,10 @@ Open your agent in the folder with the video, then ask: "Make a 40 second clip w
 | Claude Opus 5.6 | $0.40 | $0.20 | −49% |
 | Claude Sonnet 5.6 | $0.22 | $0.10 | −54% |
 | Claude Haiku 5.5 | $0.017 | $0.007 | −58% |
+| GPT-6.3-Astra in Codex | $0.33 | $0.14 | −57% |
+| GPT-6.2-Sol in Codex | $0.11 | $0.05 | −56% |
 
-Average of two runs each. [Method and raw numbers](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/benchmark.md).
+Average of two runs each. The smallest models are cheap but make more mistakes. [Method and raw numbers](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/benchmark.md).
 
 **Orca:** the repository is also an [Orca](https://github.com/stablyai/orca) plugin. In Settings → Plugins, add a plugin from a Git URL and paste `https://github.com/hgcsama-ctrl/splitclip`. Its panel starts the editor or hands the job to an agent.
 

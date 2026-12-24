@@ -11,12 +11,14 @@ import re
 from PIL import Image, ImageDraw
 
 from . import fonts
+from .errors import SplitclipError
 from .spec import Sub
 from .srt import speaker_prefix
 
 COLOURS = {"normal": (255, 255, 255), "gold": (255, 224, 92), "red": (255, 92, 92)}
 TRANSLATION = (160, 170, 188)
 MARGIN = 45
+SMALLEST = 18
 # A Latin word stays whole; any other character may start a new line.
 _TOKENS = re.compile(r"[!-~\u00a1-\u024f]+\s*|\s+|.", re.S)
 _NO_LINE_START = set("，。！？、；：”’）》」』…,.!?;:)")
@@ -54,9 +56,11 @@ def subtitle(sub: Sub, width: int, height: int) -> Image.Image:
         lead, small_lead = round(size * 1.25), round(small * 1.35)
         gap = 8 if small_lines else 0
         total = lead * len(lines) + gap + small_lead * len(small_lines)
-        if total <= height or biggest <= 14:
+        if total <= height - 4:
             break
         biggest -= 4
+        if biggest < SMALLEST:
+            raise SplitclipError(f"Subtitle is too long to read on screen, split it up: {sub.text[:40]!r}...")
 
     img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)

@@ -43,7 +43,7 @@ Boxes are trimmed to the shape of their panel: 1080x856 on top, 1080x884 at the 
 | `speaker_col` | no | `[red, green, blue]` for the name. Default: light blue. |
 | `emphasis` | no | `normal` (white), `gold` or `red`. |
 
-Subtitles in one shot can't overlap. One that runs past the end of the shot is cut off there.
+Subtitles in one shot can't overlap. One that runs past the end of the shot is cut off there. Text too long to stay readable stops the render with an error.
 
 ## Fonts
 

@@ -6,6 +6,7 @@ import pytest
 from splitclip import overlay
 from splitclip.audit import audit
 from splitclip.cli import main
+from splitclip.errors import SplitclipError
 from splitclip.media import probe
 from splitclip.render import CAM, W, aspect_crop
 from splitclip.spec import Sub
@@ -31,11 +32,17 @@ def test_wrap_keeps_words_whole_and_loses_nothing():
 
 
 @pytest.mark.ffmpeg
-@pytest.mark.parametrize("length", [5, 60, 200])
+@pytest.mark.parametrize("length", [5, 30, 60])
 def test_subtitles_never_touch_the_edges(length):
     img = overlay.subtitle(Sub(0, 1, "字" * length, "word " * length, "AI"), 1080, 180)
     left, top, right, bottom = img.getbbox()
     assert left > 0 and top > 0 and right < 1080 and bottom < 180
+
+
+@pytest.mark.ffmpeg
+def test_unreadably_long_subtitles_are_refused():
+    with pytest.raises(SplitclipError, match="too long"):
+        overlay.subtitle(Sub(0, 1, "字" * 200, "word " * 200), 1080, 180)
 
 
 @pytest.mark.ffmpeg

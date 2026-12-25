@@ -110,7 +110,7 @@ def _render(args: argparse.Namespace) -> int:
 
 
 def _ui(args: argparse.Namespace) -> int:
-    def announce(url: str) -> None:
+    def announce(url: str, new: bool) -> None:
         text = (
             f"splitclip is open at {url}\n"
             "If no page appeared, copy that address into your browser.\n"
@@ -118,6 +118,10 @@ def _ui(args: argparse.Namespace) -> int:
             "编辑器已经在浏览器里打开。没看到的话，把上面 http 开头的整串地址复制到浏览器。\n"
             "剪片的时候别关这个窗口，用完再关。"
         )
+        if again := app.start_again():
+            text += f"\n\nNext time, start it with / 下次再用，在终端里输入：\n{again}"
+        if not new:
+            text = f"splitclip was open already: {url}\nsplitclip 本来就开着，已经在浏览器里打开。原来那个窗口别关。"
         print(json.dumps({"url": url}) if args.json else text, flush=True)
 
     app.serve(args.video, args.port, not args.no_browser, args.idle, announce)

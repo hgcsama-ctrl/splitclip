@@ -16,10 +16,12 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 import unicodedata
+import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -57,12 +59,15 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
 )
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
-    "picked", "numbered", "language",
+    "picked", "numbered", "language", "heard",
 )  # fmt: skip
 BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000
 DEMO = "Sample / 示例"
 CHUNK = 1 << 20
+MARGIN = 5.0  # seconds to listen to on each side of a chosen part, so that its ends can still be moved
+MIRROR = "https://hf-mirror.com"  # not ours, and only used when somebody presses the button that says so
+RUNNING = ".running.json"  # in the projects folder: where the open editor can be reached
 
 
 def home() -> Path:
@@ -122,6 +127,31 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
     if total > DEFAULT_MAX_DURATION:  # the page already warns about long clips
         spec["max_duration"] = int(total) + 1
     return spec
+
+
+def _without(asked: list[list[float]], done: list[list[float]]) -> list[list[float]]:
+    """What is left of some stretches of time when others are taken away. Crumbs under a second are not worth it."""
+    left = [[a, b] for a, b in asked]
+    for c, d in done:
+        left = [part for a, b in left for part in ([a, min(b, c)], [max(a, d), b]) if part[1] > part[0]]
+    return [[a, b] for a, b in left if b - a >= 1]
+
+
+def _together(parts: Iterable[Iterable[float]]) -> list[list[float]]:
+    """Stretches of time in order, as few as possible."""
+    out: list[list[float]] = []
+    for a, b in sorted((float(a), float(b)) for a, b in parts):
+        if out and a <= out[-1][1] + 0.01:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def _heard(project: dict[str, Any]) -> list[list[float]]:
+    """The parts of the video that have their subtitles. Before 0.6 it was always all or nothing."""
+    whole = [[0.0, project["duration"]]] if project["cues"] else []
+    return project["heard"] if isinstance(project.get("heard"), list) else whole
 
 
 def _content(project: dict[str, Any]) -> list[Any]:
@@ -195,15 +225,24 @@ class Studio:
 
     def update(
         self, pid: str, changes: dict[str, Any], allowed: tuple[str, ...] = EDITABLE,
-        base: dict[str, int] | None = None, by: str = "",
+        base: dict[str, int] | None = None, by: str = "", seen: dict[str, int] | None = None,
     ) -> dict[str, Any]:  # fmt: skip
-        """Save some fields. `base` holds the revision of each field that page `by` made the change on."""
+        """Save some fields. `base` holds the revision of each field that page `by` made the change on.
+
+        `seen` says how many of the lines that are being written down it has: the others are kept.
+        """
         with self.lock:
             project = self.load(pid)
             if project.get("outputs") and "made" not in project:  # from before splitclip kept track of this
                 project["made"] = json.loads(json.dumps(_content(project)))
             changes = {k: v for k, v in changes.items() if k in allowed}
             _check(project, base, by, changes)
+            if (job := self.jobs.get(pid, {})).get("rows") and "cues" in changes and seen is not None:
+                count = int(seen.get(job["run"], 0 if job["state"] == "running" else len(job["rows"])))
+                if new := job["rows"][count : job["kept"]]:
+                    changes["cues"] = sorted(changes["cues"] + new, key=lambda c: c["start"])
+                    changes["heard"] = _together([*(changes.get("heard") or _heard(project)), *job["heard"]])
+                job["kept"] = max(job["kept"], count)
             revs = project.setdefault("revs", {})
             project |= changes
             revs |= {k: revs.get(k, 0) + 1 for k in changes}
@@ -304,11 +343,12 @@ class Studio:
 
     # Background jobs
 
-    def start(self, key: str, kind: str, work: Callable[[Callable[[str], None]], Any]) -> None:
+    def start(self, key: str, kind: str, work: Callable[[Callable[[str], None]], Any], **more: Any) -> dict[str, Any]:
         with self.lock:
             if self.jobs.get(key, {}).get("state") == "running":
                 raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
-            job = self.jobs[key] = {"kind": kind, "state": "running", "message": "", "error": "", "result": None}
+            job = {"kind": kind, "state": "running", "message": "", "error": "", "result": None, **more}
+            self.jobs[key] = job
             stop = self.stops[key] = threading.Event()
 
         def body() -> None:
@@ -334,24 +374,95 @@ class Studio:
                 self.note(f"{kind}: {traceback.format_exc()}")
 
         threading.Thread(target=body, daemon=True).start()
+        return job
 
-    def transcribe(self, pid: str, language: str) -> None:
-        project = self.load(pid)
-        before = project.get("revs", {}).get("cues", 0)
+    def job(self, key: str, seen: str = "") -> dict[str, Any]:
+        """How a job is doing. Listening also hands out its lines, from number `seen` on."""
+        job = self.jobs.get(key) or {"state": "idle"}
+        if "rows" not in job:
+            return job
+        with self.lock:
+            return job | {"rows": job["rows"][int(seen) :] if seen else []}
 
-        def work(log: Callable[[str], None]) -> dict[str, Any]:
-            cues = speech.transcribe(Path(project["video"]), language=language, log=log)
-            rows = [
-                {"start": c.start, "end": c.end, "text": " ".join(c.lines), "translation": "", "emphasis": "normal"}
-                for c in cues
-            ]
-            try:
-                self.update(pid, {"cues": rows}, base={"cues": before})
-            except Conflict:  # somebody typed meanwhile: let the page ask which one to keep
-                return {"cues": rows, "saved": False}
-            return {"cues": rows, "saved": True}
+    def transcribe(
+        self, pid: str, language: str = "auto", parts: Iterable[Iterable[float]] = (), by: str = "", mirror: str = ""
+    ) -> dict[str, Any]:
+        """Write down what is said in these parts, or everywhere, wherever that has not been done yet.
 
-        self.start(pid, "speech", work)
+        Finished lines are saved as they come, so a stop keeps them. They are only ever added to what is there.
+        """
+        project, run = self.load(pid), secrets.token_hex(4)
+        video, length = Path(project["video"]), project["duration"]
+        chosen = [(float(a), float(b)) for a, b in parts]
+        asked = [(max(0.0, a - MARGIN), min(length, b + MARGIN)) for a, b in chosen] or [(0.0, length)]
+        todo = _without(_together(asked), _heard(project))
+        if not todo:
+            raise SplitclipError("There are subtitles for all of this already")
+        edges = {0.0, length, *(t for part in _heard(project) for t in part)}
+
+        def broken(cue: srt.Cue, start: float, end: float) -> bool:
+            """A sentence cut through by the end of the margin. Its other half may be asked for later."""
+            first = cue.start < start + 0.2 and start not in edges
+            last = cue.end > end - 0.2 and end not in edges
+            return bool(chosen) and (first or last) and not any(cue.start < b and cue.end > a for a, b in chosen)
+
+        def listen(start: float, end: float, before: float, log: Callable[[str], None]) -> None:
+            job = self.jobs[pid]
+            told, heard = job["rows"], job["heard"]
+
+            def progress(text: str) -> None:
+                if at := re.fullmatch(r"listening (\d+)%", text):  # of everything that was asked for
+                    done = before + (end - start) * int(at[1]) / 100
+                    text = f"listening {100 * done / sum(b - a for a, b in todo):.0f}%"
+                log(text)
+
+            def more(cues: list[srt.Cue], until: float) -> None:
+                whole = [c for c in cues if not broken(c, start, end)]
+                a = cues[0].end if cues and cues[0] not in whole else start
+                b = cues[-1].start if cues and cues[-1] not in whole and cues[-1].end > end - 0.2 else min(end, until)
+                rows = [
+                    {"start": c.start, "end": c.end, "text": srt.join(c.lines), "translation": "", "emphasis": "normal"}
+                    for c in whole
+                ]
+                self.hear(pid, told + rows, _together([*heard, (a, max(a, b))]))
+
+            stop = None if end >= length else end
+            cues = speech.transcribe(
+                video, language=language, log=progress, start=start, end=stop, on_cues=more, endpoint=mirror
+            )
+            more(cues, end)
+
+        def work(log: Callable[[str], None]) -> int:
+            before = 0.0
+            for start, end in todo:
+                listen(start, end, before, log)
+                before += end - start
+            return len(self.jobs[pid]["rows"])
+
+        self.start(pid, "speech", work, run=run, rows=[], heard=_heard(project), kept=0)
+        with self.lock:  # from here on, another tab that still shows the old lines cannot save over the new ones
+            project = self.load(pid)
+            project.setdefault("heard", _heard(project))
+            revs, authors = project.setdefault("revs", {}), project.setdefault("by", {})
+            revs["cues"], authors["cues"] = revs.get("cues", 0) + 1, by
+            if self.jobs[pid]["run"] == run and not self.jobs[pid]["kept"]:
+                project["seen"] = {run: 0}
+            self.save(project)
+        return {"run": run, "revs": revs}
+
+    def hear(self, pid: str, rows: list[dict[str, Any]], heard: list[list[float]]) -> None:
+        """Add the lines that are new to the project, whatever somebody did to the others meanwhile."""
+        with self.lock:
+            job, project = self.jobs[pid], self.load(pid)
+            new, stopped = rows[job["kept"] :], job["kept"] > len(job["rows"])
+            job |= {"rows": rows, "heard": heard}
+            if stopped:  # the page went back to what was there before
+                return
+            job["kept"] = len(rows)
+            project["cues"] = sorted(project["cues"] + new, key=lambda c: c["start"])
+            project["heard"] = _together([*project.get("heard", []), *heard])
+            project["seen"] = {job["run"]: len(rows)}
+            self.save(project)
 
     def preview(self, pid: str) -> None:
         """Make a copy the browser can play, for formats it can't, such as MKV or ProRes."""
@@ -385,8 +496,11 @@ class Studio:
 
         def work(log: Callable[[str], None]) -> list[dict[str, Any]]:
             # Finished files change places with the old ones all at once, so that a stopped job leaves no mixture.
-            new, out, outputs = folder / "out.new", folder / "out", []
-            shutil.rmtree(new, ignore_errors=True)
+            out, outputs = folder / "out", []
+            for old in folder.glob("out.new*"):  # from a computer that was switched off, not from another splitclip
+                if time.time() - old.stat().st_mtime > 6 * 3600:
+                    shutil.rmtree(old, ignore_errors=True)
+            new = Path(tempfile.mkdtemp(prefix="out.new", dir=folder))
             try:
                 make(log, new, outputs)
                 out.mkdir(exist_ok=True)
@@ -639,7 +753,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "version": __version__, "projects": studio.projects(), "tools": tools,
                     "platforms": PLATFORMS, "sizes": SIZES, "home": str(studio.root), "model": speech.ready(),
-                    "lacks": fonts.undrawable(), "app": bool(os.environ.get(APP_ENV)),
+                    "lacks": fonts.undrawable(), "app": bool(os.environ.get(APP_ENV)), "again": start_again(),
                     "free": shutil.disk_usage(studio.root if studio.root.exists() else Path.home()).free,
                 }
             )  # fmt: skip
@@ -649,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
             project = studio.load(parts[2])
             self._json(project | {"fresh": _fresh(project)})
         elif parts[:2] == ["api", "job"] and len(parts) == 3:
-            self._json(studio.jobs.get(parts[2]) or {"state": "idle"})
+            self._json(studio.job(parts[2], query.get("seen", "")))
         elif parts[0] == "media" and len(parts) == 3 and parts[2] == "source":
             folder = studio.folder(parts[1])
             preview = folder / "preview.mp4"
@@ -683,12 +797,14 @@ class Handler(BaseHTTPRequestHandler):
             pid, action = parts[2], parts[3]
             base, by = data["base"] if isinstance(data.get("base"), dict) else None, str(data.get("by", ""))
             if action == "save":
-                saved = studio.update(pid, data, base=base, by=by)
+                seen = data["seen"] if isinstance(data.get("seen"), dict) else None
+                saved = studio.update(pid, data, base=base, by=by, seen=seen)
                 return self._json({"revs": saved["revs"], "fresh": _fresh(saved)})
             elif action == "delete":
                 studio.delete(pid)
             elif action == "transcribe":
-                studio.transcribe(pid, str(data.get("language") or "auto"))
+                parts, mirror = data.get("parts") or [], MIRROR if data.get("mirror") else ""
+                return self._json(studio.transcribe(pid, str(data.get("language") or "auto"), parts, by, mirror))
             elif action == "preview":
                 studio.preview(pid)
             elif action == "export":
@@ -803,16 +919,63 @@ class Server(ThreadingHTTPServer):
                 return self.shutdown()
 
 
+def start_again() -> str:
+    """What to type to open the editor another time, if it has to be typed."""
+    if os.environ.get(APP_ENV):
+        return ""
+    return 'uvx --python 3.12 "splitclip[all]"' if re.search(r"[\\/]archive-v\d+[\\/]", sys.prefix) else "splitclip"
+
+
+def _already_open(root: Path) -> str:
+    """The address of an editor that is open for the same projects, or nothing. Two of them would only be confusing."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        about = json.loads((root / RUNNING).read_text(encoding="utf-8"))
+        address, key = about["url"].split("/#key=")
+        ours = about["version"] == __version__ and re.fullmatch(r"http://127\.0\.0\.1:\d+", address)
+        if ours and _ask(address, key, "/api/ping", timeout=2) == {"ok": True}:
+            return about["url"]
+    return ""
+
+
+def _ask(address: str, key: str, path: str, body: Any = None, timeout: float = 60) -> Any:
+    data = None if body is None else json.dumps(body).encode()
+    request = urllib.request.Request(address + path, data, {KEY_HEADER: key})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # this computer needs no proxy
+    with opener.open(request, timeout=timeout) as answer:
+        return json.load(answer)
+
+
+def _say_where(root: Path, url: str) -> None:
+    """Leave the address for the next start. The key in it opens the projects, so only this user may read it."""
+    with contextlib.suppress(OSError):
+        root.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(dir=root, prefix=RUNNING)  # made with mode 600
+        with open(handle, "w", encoding="utf-8") as file:
+            json.dump({"url": url, "version": __version__}, file)
+        os.replace(name, root / RUNNING)
+
+
 def serve(
-    video: str = "", port: int = 0, browser: bool = True, idle: float = 0, announce: Callable[[str], None] = print
-) -> None:
-    server = Server(home(), port)
+    video: str = "", port: int = 0, browser: bool = True, idle: float = 0,
+    announce: Callable[[str, bool], None] = lambda url, new: print(url),
+) -> None:  # fmt: skip
+    root = home()
+    # A program that starts the editor for itself (no browser) stops it as well, so it gets one of its own.
+    if browser and not port and (link := _already_open(root)):
+        if video:
+            project = _ask(*link.split("/#key="), "/api/open", {"path": str(Path(video).expanduser().resolve())})
+            link += f"&project={project['id']}"
+        announce(link, False)
+        webbrowser.open(link)
+        return
+    server = Server(root, port)
     link = server.url
     if video:
         project = server.studio.open_path(video)
         link += f"&project={project['id']}"
-    announce(link)
+    announce(link, True)
     if browser:
+        _say_where(root, server.url)
         threading.Thread(target=webbrowser.open, args=(link,), daemon=True).start()
     if idle:
         threading.Thread(target=server.stop_when_idle, args=(idle,), daemon=True).start()
@@ -822,3 +985,11 @@ def serve(
         pass
     finally:
         server.server_close()
+        if browser and server.url in _read(root / RUNNING):
+            (root / RUNNING).unlink(missing_ok=True)
+
+
+def _read(path: Path) -> str:
+    with contextlib.suppress(OSError):
+        return path.read_text(encoding="utf-8")
+    return ""

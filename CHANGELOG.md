@@ -2,6 +2,24 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.4.0 - 2026-12-25
+
+- **A new editor, made for people who have never cut a video.** Four steps, one at a time, with one big button that always leads on: pick the part, fix the subtitles, choose the look, make the video.
+- **You see the finished picture while you work**, in the shape of your platform, with the subtitles where they will be.
+- **Pick by reading.** Click a line to hear it, start or end the clip there, untick a line to cut it out, or let a strong line play first. The time bar shows small pictures and has handles to drag.
+- Subtitles start by themselves after you open a video of less than 20 minutes, once the speech model is on your computer.
+- Asking an AI chat takes one click to copy and open it and one to paste the answer. The message is in Chinese on the Chinese page, and the editor says what it recognised before anything changes.
+- **Undo and redo cover every change**, one step each. Before, undoing a trim could remove all translations.
+- **Bigger subtitles**, in three sizes, and the translation can be the only line on screen. In a spec, `subtitle_size` does the same.
+- **A better cover**: the first subtitle instead of the middle of the clip. Any other moment is one click away.
+- A subtitle that is too long for the screen is found before the video is made, and can be split in two.
+- Errors and progress are written in plain words in English too, not only in Chinese.
+- AI answers with tables, numbered reasons or changed dashes are read correctly, and a translation always lands on its own line.
+- Everything can be reached with the keyboard, and the page works down to the width of a phone.
+- Finished videos play in the page, and are marked when you have changed something since. Making them again replaces the old files only when every new one is ready.
+- Two tabs with the same project can't overwrite each other's work.
+- Emoji and signs that the font lacks are left out instead of stopping the video.
+
 ## 0.3.2 - 2026-12-25
 
 - **A plugin for Codex and the ChatGPT desktop app**, installed with two commands. See the README.

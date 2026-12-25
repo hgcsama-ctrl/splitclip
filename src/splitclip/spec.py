@@ -21,11 +21,12 @@ from .media import MediaInfo
 FPS = 30
 LAYOUTS = ("split", "fit")
 EMPHASIS = ("normal", "gold", "red")
+TEXT_SIZES = {"normal": 1.0, "large": 1.3, "huge": 1.6}
 DEFAULT_MAX_DURATION = 90.0
 Box = tuple[int, int, int, int]
 
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-_TOP_KEYS = {"$schema", "id", "src", "layout", "format", "cover_at", "max_duration", "shots"}
+_TOP_KEYS = {"$schema", "id", "src", "layout", "format", "subtitle_size", "cover_at", "max_duration", "shots"}
 _SHOT_KEYS = {
     "sid", "src", "start", "end", "layout", "cam_crop", "scr_crop", "scr_still_at", "bw", "context_tag", "subs",
 }  # fmt: skip
@@ -79,6 +80,7 @@ class Spec:
     shots: tuple[Shot, ...]
     cover_at: float | None = None
     format: str = "9:16"
+    subtitle_size: str = "normal"
 
     @property
     def duration(self) -> float:
@@ -234,9 +236,10 @@ def parse_spec(data: Any, base: Path = Path()) -> Spec:
     shots = [_parse_shot(r, s, i, data, base) for i, s in enumerate(raw_shots)]
     cover_at = r.number(data, "cover_at", "spec") if data.get("cover_at") is not None else None
     shape = r.choice(data, "format", CHOICES, "9:16", "spec")
+    size = r.choice(data, "subtitle_size", tuple(TEXT_SIZES), "normal", "spec")
     limit = r.number(data, "max_duration", "spec", DEFAULT_MAX_DURATION)
     if not r.problems:
-        spec = Spec(str(clip_id), tuple(s for s in shots if s), cover_at, resolve(shape))
+        spec = Spec(str(clip_id), tuple(s for s in shots if s), cover_at, resolve(shape), size)
         if limit is not None and spec.duration > limit:
             r.fail(
                 "spec",

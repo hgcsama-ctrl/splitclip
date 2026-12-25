@@ -15,7 +15,7 @@ from . import fonts, overlay, srt
 from .errors import SplitclipError
 from .formats import SIZES
 from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run, upright
-from .spec import FPS, Box, Shot, Spec, SpecError, check_sources
+from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
 
@@ -51,17 +51,23 @@ class Canvas:
         cam = round(rest * 0.4919 / 2) * 2
         return Panel(0, cam), Panel(cam, self.bar_height), Panel(cam + self.bar_height, rest - cam)
 
-    def fit(self, info: MediaInfo) -> tuple[int, int, int, Panel, bool]:
-        """Picture width, height and top, the subtitle panel, and whether that sits on the picture."""
+    def fit(self, info: MediaInfo, text: float = 1.0) -> tuple[int, int, int, Panel, bool]:
+        """Picture width, height and top, the subtitle panel, and whether that sits on the picture.
+
+        Bigger `text` gets a higher panel where there is room for one.
+        """
         scale = min(self.width / info.width, self.height / info.height)
         w, h = round(info.width * scale / 2) * 2, round(info.height * scale / 2) * 2
         top, spare = (self.height - h) // 2, self.height - h
         if spare >= 216:
-            top = min(top, spare - 216)
-            return w, h, top, Panel(top + h + 16, 200), False
+            room = min(round(200 * text), spare - 16)
+            top = min(top, spare - room - 16)
+            return w, h, top, Panel(top + h + 16, room), False
         # Phone apps put buttons and text over the lowest part of a tall video.
         low = 0.7 if self.height > 1.5 * self.width else 0.8
-        return w, h, top, Panel(self.height - 210 if self.wide else round(self.height * low), 190), True
+        room = round(190 * text)
+        bottom = self.height - 20 - room
+        return w, h, top, Panel(bottom if self.wide else min(bottom, round(self.height * low)), room), True
 
 
 @dataclass(frozen=True)
@@ -94,7 +100,7 @@ def aspect_crop(box: Box, width: int, height: int, bias_y: float = 0.25) -> Box:
 PREROLL = 10.0
 
 
-def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Path, name: str) -> Path:
+def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Path, name: str, scale: float) -> Path:
     """Draw the subtitles as one slideshow of images, timed in whole frames.
 
     One input however many lines there are: a command per line would outgrow the limit on Windows.
@@ -114,7 +120,7 @@ def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Pat
         start, end = (min(shot.frames, math.ceil(t * FPS - 1e-6)) for t in (sub.start, sub.end))
         show(blank, start)
         image = f"{name}_sub{i}.png"
-        overlay.subtitle(sub, width, bar.height, outline=outline).save(work / image)
+        overlay.subtitle(sub, width, bar.height, outline, scale).save(work / image)
         show(image, end)
     show(blank, shot.frames + 1)
     path = work / f"{name}_subs.txt"
@@ -122,7 +128,7 @@ def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Pat
     return path
 
 
-def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: str) -> Path:
+def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: str, scale: float) -> Path:
     W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
     # Start early, on the frame grid: in footage with uneven frames, the picture on screen at
@@ -175,7 +181,7 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
         graph += [f"[bg][cam]overlay=0:{cam.y}[v0]", f"[v0][scr]overlay=0:{screen.y}[v1]"]
         tag_y, outline = screen.y + 24, False
     else:
-        w, h, top, bar, outline = canvas.fit(info)
+        w, h, top, bar, outline = canvas.fit(info, scale)
         graph.append(f"{base},scale={w}:{h}:flags=lanczos,setsar=1,{look}[pic]")
         graph.append(f"[bg][pic]overlay={(W - w) // 2}:{top}[v1]")
         tag_y = top + 24
@@ -187,7 +193,7 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
         graph.append(f"[{last}][{add_input('-i', path)}:v]overlay=28:{tag_y}[tagged]")
         last = "tagged"
     if shot.subs:
-        i = add_input("-f", "concat", "-safe", "0", "-i", _subtitle_track(shot, W, bar, outline, work, name))
+        i = add_input("-f", "concat", "-safe", "0", "-i", _subtitle_track(shot, W, bar, outline, work, name, scale))
         graph.append(f"[{last}][{i}:v]overlay=0:{bar.y}[subbed]")
         last = "subbed"
     graph.append(f"[{last}]format=yuv420p[vout]")
@@ -264,13 +270,17 @@ def check_outputs(spec: Spec, out_dir: Path, name: str) -> None:
                 )
 
 
-def check_text(spec: Spec, ratio: str) -> None:
+def check_text(spec: Spec, ratio: str, infos: dict[Path, MediaInfo] | None = None) -> None:
     """Find subtitles that are too long for the screen before rendering anything."""
-    canvas, problems = Canvas.of(ratio), []
+    canvas, scale, problems = Canvas.of(ratio), TEXT_SIZES[spec.subtitle_size], []
     for i, shot in enumerate(spec.shots):
         for j, sub in enumerate(shot.subs):
+            if shot.layout == "split" and not canvas.wide:
+                room = canvas.bar_height
+            else:
+                room = canvas.fit(infos[shot.src], scale)[3].height if infos else 190
             try:
-                overlay.subtitle(sub, canvas.width, canvas.bar_height if shot.layout == "split" else 190)
+                overlay.subtitle(sub, canvas.width, room, scale=scale)
             except SplitclipError as e:
                 problems.append(f"shots[{i}].subs[{j}]: {e}")
     if problems:
@@ -285,7 +295,7 @@ def render(
     name = name or spec.id
     check_outputs(spec, out_dir, name)
     infos = check_sources(spec, probe)
-    check_text(spec, ratio or spec.format)
+    check_text(spec, ratio or spec.format, infos)
     out_dir.mkdir(parents=True, exist_ok=True)
     result = RenderResult(**_outputs(out_dir, name), duration=spec.duration)
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
@@ -293,7 +303,8 @@ def render(
         names = []
         for i, shot in enumerate(spec.shots):
             log(f"[{i + 1}/{len(spec.shots)}] {shot.sid} ({shot.duration:.2f}s)")
-            names.append(_render_shot(shot, infos[shot.src], canvas, work, f"{i:03d}").name)
+            scale = TEXT_SIZES[spec.subtitle_size]
+            names.append(_render_shot(shot, infos[shot.src], canvas, work, f"{i:03d}", scale).name)
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         log("joining shots")

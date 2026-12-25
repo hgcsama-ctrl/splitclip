@@ -1,13 +1,15 @@
 import json
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
+from importlib.resources import files
 
 import pytest
 
-from splitclip import srt
-from splitclip.app import KEY_HEADER, Server, build_spec
+from splitclip import speech, srt
+from splitclip.app import KEY_HEADER, Server, _first_words, build_spec
 from splitclip.errors import SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
@@ -47,6 +49,56 @@ def test_translation_can_be_the_main_line():
     first, second = spec.shots[0].subs
     assert (first.text, first.translation) == ("你好", "hello")
     assert (second.text, second.translation) == ("again", "")
+
+
+def test_one_language_can_be_left_out():
+    for swap, words in ((True, ["你好", "again"]), (False, ["hello", "again"])):
+        spec = parse_spec(build_spec(PROJECT | {"swap": swap, "single": True}))
+        assert [(s.text, s.translation) for s in spec.shots[0].subs] == [(w, "") for w in words]
+
+
+def test_the_cover_shows_the_first_words():
+    spec = parse_spec(build_spec(PROJECT | {"segments": [{"start": 20, "end": 25}, {"start": 8, "end": 15}]}))
+    assert _first_words(spec) == 6.95  # halfway through the line on screen from 6 to 7.9
+    assert _first_words(parse_spec(build_spec(PROJECT | {"cues": []}))) is None
+
+
+def test_a_cover_outside_a_shorter_clip_is_forgotten():
+    assert build_spec(PROJECT | {"cover_at": 9.0})["cover_at"] == 9.0
+    assert "cover_at" not in build_spec(PROJECT | {"cover_at": 9.5 + 5})
+    assert build_spec(PROJECT | {"cover_at": 9.5 + 4.99})["cover_at"] < 9.5 + 4.9  # the last picture comes before
+
+
+def test_a_chosen_cover_follows_its_picture():
+    two = [{"start": 20, "end": 25}, {"start": 8, "end": 15}]
+    chosen = PROJECT | {"segments": two, "cover_from": 10.0}
+    assert build_spec(chosen)["cover_at"] == 7.0
+    assert build_spec(chosen | {"segments": two[::-1]})["cover_at"] == 2.0
+    assert "cover_at" not in build_spec(chosen | {"segments": two[:1]})  # another clip gets a cover of its own
+
+
+def test_words_that_start_at_the_cut_are_in_the_first_picture():
+    cue = {"start": 8.2, "end": 10, "text": "hi", "translation": "", "emphasis": "normal"}
+    project = PROJECT | {"segments": [{"start": 8, "end": 15}], "cues": [cue]}
+    assert build_spec(project)["shots"][0]["subs"][0]["start"] == 0
+    late = project | {"cues": [cue | {"start": 8.5}]}
+    assert build_spec(late)["shots"][0]["subs"][0]["start"] == 0.5
+
+
+def test_the_page_says_everything_in_both_languages():
+    page = files("splitclip").joinpath("editor.html").read_text(encoding="utf-8")
+    table = page[page.index("const T={") : page.index("const PLATFORM")]
+    en, zh = re.sub(r"`[^`]*`|'[^']*'", "''", table).split("zh:{")
+    keys = [set(re.findall(r"[{,\n](\w+):", part)) for part in ("{" + en.split("en:{")[1], "{" + zh)]
+    assert keys[0] == keys[1] and len(keys[0]) > 100
+    assert set(re.findall(r'data-t="(\w+)"', page)) | set(re.findall(r"\bt\('(\w+)'\)", page)) <= keys[0]
+
+
+def test_a_missing_speech_model_is_noticed(monkeypatch, tmp_path):
+    monkeypatch.delenv(speech.MODEL_ENV, raising=False)
+    assert not speech.ready("no-such-model") and not speech.ready(str(tmp_path / "model.bin"))
+    (tmp_path / "model.bin").touch()
+    assert speech.ready(str(tmp_path / "model.bin")) and speech.ready(str(tmp_path))
 
 
 def test_long_clips_are_allowed_in_the_editor():
@@ -138,11 +190,24 @@ def test_upload_edit_and_export(client, demo_dir):
     }
     client.json(f"/api/project/{pid}/save", edits)
     saved = client.json(f"/api/project/{pid}")
+    stale = {"base": saved["revs"] | {"cues": 0}}
+    assert client.fails(f"/api/project/{pid}/export", stale) == 409  # a tab that shows older words
     assert saved["cues"][0]["translation"] == "你好"
     assert saved["video"].endswith("source.mp4")  # the page can't point a project at another file
 
-    client.json(f"/api/project/{pid}/export", {})
+    client.json(f"/api/project/{pid}/export", {"base": saved["revs"]})
+    assert client.json(f"/api/job/{pid}")["kind"] == "export"
     outputs = client.finish(pid)
+    # The files are out of date after a change, and up to date again when it is undone.
+    assert client.json(f"/api/project/{pid}")["fresh"]
+    assert not client.json(f"/api/project/{pid}/save", {"segments": [{"start": 0.6, "end": 3}]})["fresh"]
+    assert client.json(f"/api/project/{pid}/save", {"segments": edits["segments"]})["fresh"]
+    studio = client.server.studio
+    old = studio.load(pid)
+    del old["made"]  # a project from before 0.4
+    studio.save(old)
+    assert client.json(f"/api/project/{pid}")["fresh"]
+    assert not client.json(f"/api/project/{pid}/save", {"size": "huge"})["fresh"]
     assert [(o["ratio"], o["problems"]) for o in outputs] == [("9:16", []), ("16:9", [])]
     folder = client.server.studio.folder(pid) / "out"
     assert probe(folder / outputs[1]["video"]).width == 1920
@@ -160,6 +225,22 @@ def silent(client, tmp_path):
     return client.json("/api/open", {"path": str(video)})["id"]
 
 
+@pytest.mark.ffmpeg
+def test_a_silent_video_is_not_called_quiet_and_can_get_another_cover(client, tmp_path):
+    video = tmp_path / "v.mp4"
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=10:d=4", video)
+    pid = client.json("/api/open", {"path": str(video)})["id"]
+    client.json(f"/api/project/{pid}/save", {"cues": [CUE], "formats": ["1:1"], "size": "huge"})
+    client.json(f"/api/project/{pid}/export", {})
+    (done,) = client.finish(pid)
+    assert done["problems"] == []
+    cover = client.server.studio.folder(pid) / "out" / done["cover"]
+    first = cover.read_bytes()
+    client.json(f"/api/project/{pid}/cover", {"at": 3.0})
+    assert cover.read_bytes() != first and client.json(f"/api/project/{pid}")["cover_from"] == 3.0
+    client.json(f"/api/project/{pid}/cover", {"at": 99})  # past the end: the last picture
+
+
 CUE = {"start": 0, "end": 1, "text": "mine", "translation": "", "emphasis": "normal"}
 
 
@@ -171,6 +252,46 @@ def test_two_tabs_cannot_undo_each_other(client, silent):
     client.json(save, {"base": {}, "layout": "split"})  # other fields are no conflict
     client.json(save, {"base": revs, "cues": [CUE, CUE | {"start": 2, "end": 3}]})
     assert len(client.json(f"/api/project/{silent}")["cues"]) == 2
+
+
+@pytest.mark.ffmpeg
+def test_one_page_cannot_clash_with_itself(client, silent):
+    save = f"/api/project/{silent}/save"
+    client.json(save, {"by": "a", "base": {}, "cues": [CUE]})
+    client.json(save, {"by": "a", "base": {}, "cues": []})  # its first answer got lost on the way
+    assert client.fails(save, {"by": "b", "base": {}, "cues": [CUE]}) == 409
+    revs = client.json(f"/api/project/{silent}")["revs"]
+    client.json(save, {"by": "b", "base": revs, "cues": [CUE]})
+    assert client.fails(save, {"by": "a", "base": revs, "cues": []}) == 409  # now somebody else was here
+
+
+@pytest.mark.ffmpeg
+def test_a_failed_job_leaves_the_old_files_alone(client, silent, monkeypatch):
+    from splitclip import app
+
+    def export(formats, start):
+        edits = {"formats": formats, "segments": [{"start": start, "end": start + 1}]}
+        client.json(f"/api/project/{silent}/save", edits)
+        client.json(f"/api/project/{silent}/export", {})
+
+    export(["16:9", "9:16"], 0)
+    client.finish(silent)
+    folder = client.server.studio.folder(silent)
+    before = {f: f.read_bytes() for f in (folder / "out").iterdir()}
+    real = app.render
+
+    def render(spec, out, log, ratio, name):
+        if ratio == "9:16":
+            raise SplitclipError("no space left")
+        return real(spec, out, log, ratio, name)
+
+    monkeypatch.setattr(app, "render", render)
+    export(["16:9", "9:16"], 0.5)
+    while client.json(f"/api/job/{silent}")["state"] == "running":
+        time.sleep(0.1)
+    assert client.json(f"/api/job/{silent}")["error"] == "no space left"
+    assert before and before == {f: f.read_bytes() for f in (folder / "out").iterdir()}
+    assert not (folder / "out.new").exists()
 
 
 @pytest.mark.ffmpeg
@@ -188,7 +309,9 @@ def test_new_subtitles_do_not_replace_what_was_typed_meanwhile(client, silent, m
 
 @pytest.mark.ffmpeg
 def test_a_job_can_be_stopped(client, silent):
-    client.server.studio.start(silent, lambda log: ffmpeg("-re", "-f", "lavfi", "-i", "sine=d=60", "-f", "null", "-"))
+    client.server.studio.start(
+        silent, "test", lambda log: ffmpeg("-re", "-f", "lavfi", "-i", "sine=d=60", "-f", "null", "-")
+    )
     assert client.fails(f"/api/project/{silent}/delete", {}) == 400
     client.json(f"/api/job/{silent}/cancel", {})
     for _ in range(100):

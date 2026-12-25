@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 from .spec import Spec
 
-_TIME = re.compile(r"(\d+):(\d+):(\d+)[,.](\d{1,3})\s*-->\s*(\d+):(\d+):(\d+)[,.](\d{1,3})")
+# WebVTT may leave out the hours.
+_ONE = r"(?:(\d+):)?(\d+):(\d+)[,.](\d{1,3})"
+_TIME = re.compile(rf"{_ONE}\s*-->\s*{_ONE}")
 
 # Styling some programs write: <i>, <font color=...>, {\\an8}.
 _TAGS = re.compile(r"</?[a-zA-Z][^>]*>|\{\\[^}]*\}")
@@ -29,8 +31,8 @@ def timestamp(seconds: float) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def _seconds(h: str, m: str, s: str, ms: str) -> float:
-    return int(h) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000
+def _seconds(h: str | None, m: str, s: str, ms: str) -> float:
+    return int(h or 0) * 3600 + int(m) * 60 + int(s) + int(ms.ljust(3, "0")) / 1000
 
 
 def parse(text: str) -> list[Cue]:

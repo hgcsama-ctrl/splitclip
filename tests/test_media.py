@@ -98,6 +98,19 @@ def test_every_writing_system_is_drawn_or_refused():
     assert fonts.pick("好耶 🎉")[0] in ("好耶", "好耶 🎉")
 
 
+def test_words_matter_more_than_signs():
+    from splitclip import fonts, overlay
+    from splitclip.spec import Sub
+
+    lacks = fonts.undrawable()
+    for text in ("go ⭐⏰ now ❤️", "1️⃣ go", "👨‍👩‍👧 family", "🇨🇳 ok"):
+        shown, face = fonts.pick(text)  # signs that no font draws never stop a video
+        assert not fonts.missing(shown, face) and not set(shown) & set(lacks)
+    assert "→" in lacks or fonts.pick("a → b ⭐")[0].startswith("a → b")  # those that can be drawn stay
+    # A line of nothing but emoji shows its translation.
+    assert overlay.subtitle(Sub(0, 1, "🎉", "好"), 1080, 180).getbbox()
+
+
 def test_every_step_uses_the_first_audio_track(tmp_path, monkeypatch):
     video, heard = tmp_path / "two.mkv", {}
     ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=10:d=1", "-f", "lavfi", "-i", "sine=300:d=1",

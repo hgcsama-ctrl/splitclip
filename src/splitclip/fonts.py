@@ -70,7 +70,9 @@ _OTHERS = (
     ("C:/Windows/Fonts/Nirmala.ttc", 0),
     ("C:/Windows/Fonts/YuGothB.ttc", 0),
 )
-_EMOJI = re.compile("[\u200d\u20e3\ufe0e\ufe0f\u2600-\u27bf\U0001f000-\U0001faff\U000e0020-\U000e007f]")
+# Pictures among the letters: emoji, stars, clocks, hearts. A clip can do without them.
+_SIGNS = re.compile("[\u20e3\u2139\u2300-\u23ff\u25aa-\u25fe\u2600-\u27bf\u2b00-\u2bff\u303d\U0001f000-\U0001faff]")
+_JOINERS = re.compile("[\u200d\u20e3\ufe0e\ufe0f\U000e0020-\U000e007f]")  # they build emoji out of others
 # Hebrew and Arabic run right to left, and the scripts of India and its neighbours join their letters.
 _SHAPED = re.compile("[\u0590-\u08ff\u0900-\u0dff\u1000-\u109f\u1780-\u17ff\ufb1d-\ufdff\ufe70-\ufefc]")
 
@@ -89,6 +91,20 @@ def missing(text: str, face: Face) -> str:
     """Characters that this font would leave out or draw as a box."""
     chars = dict.fromkeys(c for c in text if not c.isspace() and unicodedata.category(c) not in ("Cf", "Mn", "Cc"))
     return "".join(c for c in chars if not _has(face, c))
+
+
+def _is_sign(char: str) -> bool:
+    return bool(_SIGNS.match(char)) or unicodedata.category(char) == "So"
+
+
+@lru_cache(maxsize=1)
+def undrawable() -> str:
+    """Signs that subtitles go without because the font lacks them. All emoji from U+1F000 on are left out too."""
+    with contextlib.suppress(SplitclipError):
+        main = find_font()
+        codes = (*range(0x2000, 0x2C00), *range(0x3000, 0x3040), *range(0x3200, 0x3400))
+        return "".join(c for c in map(chr, codes) if _is_sign(c) and not _has(main, c))
+    return ""
 
 
 def _fallbacks(char: str) -> Iterator[Face]:
@@ -113,10 +129,11 @@ def pick(text: str) -> tuple[str, Face]:
     gone = missing(text, main)
     if not gone:
         return text, main
-    if all(_EMOJI.match(c) for c in gone):  # no colour emoji here, and the words matter more
-        return " ".join(_EMOJI.sub("", text).split()), main
-    plain = " ".join(_EMOJI.sub("", text).split())
-    gone = missing(plain, main)
+    plain = text
+    if signs := {c for c in gone if _is_sign(c)}:  # no colour emoji here, and the words matter more
+        plain = " ".join("".join(c for c in _JOINERS.sub("", text) if c not in signs).split())
+        if not (gone := missing(plain, main)):
+            return plain, main
     for face in _fallbacks(gone[0]):
         with contextlib.suppress(OSError):
             if not missing(plain, face):

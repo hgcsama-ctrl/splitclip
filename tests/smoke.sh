@@ -20,5 +20,6 @@ server=$!
 trap 'kill $server; rm -rf "$work"' EXIT
 for _ in $(seq 50); do [ -s ui.txt ] && break; sleep 0.2; done
 url=$("$bin/python" -c 'import json; print(json.loads(open("ui.txt").readline())["url"].split("#")[0])')
-curl -fsS "$url" | grep -q "<title>splitclip"
+curl -fsS -o page.html "$url"  # a pipe into `grep -q` would break off a long page
+grep -q "<title>splitclip" page.html
 echo "the package works"

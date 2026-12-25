@@ -6,11 +6,13 @@ whisper.cpp's `whisper-cli` with a ggml model file that you point to.
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import logging
 import os
 import re
 import shutil
+import sys
 import tempfile
 import wave
 from collections.abc import Callable, Iterable
@@ -18,13 +20,27 @@ from pathlib import Path
 from typing import Any
 
 from . import srt
-from .errors import SplitclipError, not_started
+from .errors import Cancelled, SplitclipError, not_started
 from .media import check_cancelled, ffmpeg, probe, require, run
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
 DEVICE_ENV = "SPLITCLIP_WHISPER_DEVICE"  # "cuda" for an NVIDIA card with the CUDA libraries installed
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
 DEFAULT_MODEL = "small"
+TURBO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
+# Downloads a model. It runs in a program of its own: that one can be stopped at once, even while the site is silent.
+FETCH = """
+import fnmatch, pathlib, sys
+from huggingface_hub import HfApi, constants, snapshot_download
+
+repo, size = sys.argv[1:]
+constants.DOWNLOAD_CHUNK_SIZE = 1 << 20  # small steps, so that the number moves on a slow line too
+wanted = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+files = HfApi().model_info(repo, files_metadata=True).siblings
+files = [f.size or 0 for f in files if any(fnmatch.fnmatch(f.rfilename, w) for w in wanted)]
+pathlib.Path(size).write_text(str(sum(files)))
+snapshot_download(repo, allow_patterns=wanted)
+"""
 CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 STOPS, COMMAS = "。！？.!?", "，、；,;"
 LONGER = 14  # how much wider than usual a line may be to hold the end of a sentence: still two rows of large letters
@@ -64,6 +80,15 @@ def engine(model: str = "") -> str:
     return "faster-whisper" if importlib.util.find_spec("faster_whisper") else ""
 
 
+def _repo(model: str) -> str:
+    """Where a model comes from on huggingface.co, or an empty string for a name we don't know."""
+    if "/" in model:
+        return model
+    if re.fullmatch(r"(tiny|base|small|medium)(\.en)?|large-v[123]", model):
+        return f"Systran/faster-whisper-{model}"
+    return {"large": "Systran/faster-whisper-large-v3", "turbo": TURBO, "large-v3-turbo": TURBO}.get(model, "")
+
+
 def ready(model: str = "") -> bool:
     """Whether the speech model is already on this computer, so listening starts without a download."""
     model = _model(model) or DEFAULT_MODEL
@@ -72,8 +97,7 @@ def ready(model: str = "") -> bool:
     try:
         from huggingface_hub import try_to_load_from_cache
 
-        repo = model if "/" in model else f"Systran/faster-whisper-{model}"
-        return isinstance(try_to_load_from_cache(repo, "model.bin"), str)
+        return isinstance(try_to_load_from_cache(_repo(model), "model.bin"), str)
     except Exception:  # an unknown name or another version of that package: say no, and nothing is lost
         return False
 
@@ -266,14 +290,61 @@ def _language(loaded: Any, sound: wave.Wave_read) -> str:
     return best[1]
 
 
+def _download(model: str, log: Callable[[str], None], endpoint: str) -> None:
+    """Fetch a speech model from huggingface.co, or from the address of a copy of that site."""
+    from huggingface_hub import constants
+
+    folder = Path(constants.HF_HUB_CACHE) / f"models--{_repo(model).replace('/', '--')}"
+    # Its other way of downloading keeps no count in the files.
+    env = {**os.environ, "HF_HUB_DISABLE_XET": "1"} | ({"HF_ENDPOINT": endpoint} if endpoint else {})
+    shown = 0
+    log("downloading the speech model 0%")
+    with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
+        size = Path(tmp) / "size"
+
+        def watch() -> None:
+            nonlocal shown
+            with contextlib.suppress(OSError, ValueError):  # a file moved just now, or the size is not known yet
+                total = int(size.read_text())
+                have = sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
+                if (percent := min(99, 100 * have // total)) > shown:
+                    shown = percent
+                    log(f"downloading the speech model {percent}%")
+
+        try:
+            done = run([sys.executable, "-c", FETCH, _repo(model), str(size)], check=False, env=env, watch=watch)
+        finally:
+            for half in folder.glob("blobs/*.incomplete"):  # up to 500 MB that nothing would use or remove
+                half.unlink(missing_ok=True)
+    if done.returncode:
+        raise SplitclipError((done.stderr.strip().splitlines() or ["the download stopped"])[-1])
+
+
+def _open(model: str, log: Callable[[str], None]) -> Any:
+    from faster_whisper import WhisperModel
+
+    # A model that is here needs no network, and some networks answer with an error.
+    how = {"compute_type": "auto", "local_files_only": ready(model)}
+    # Not "auto": with an NVIDIA card but without NVIDIA's CUDA libraries, that stops the whole program.
+    device = os.environ.get(DEVICE_ENV) or "cpu"
+    try:
+        return WhisperModel(model, device=device, **how)
+    except Exception as e:
+        if device == "cpu":
+            raise
+        log(f"cannot listen on {device}, so the processor does it: {e}")
+        return WhisperModel(model, device="cpu", **how)
+
+
 def _faster_whisper(
-    wav: Path, model: str, language: str, log: Callable[[str], None], start: float = 0.0, on_cues: OnCues | None = None
-) -> list[srt.Cue]:
+    wav: Path, model: str, language: str, log: Callable[[str], None], start: float = 0.0,
+    on_cues: OnCues | None = None, endpoint: str = "",
+) -> list[srt.Cue]:  # fmt: skip
     os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # onnxruntime would report to Microsoft
     try:
         import ctranslate2
+        import faster_whisper  # noqa: F401
         import onnxruntime
-        from faster_whisper import WhisperModel
 
         onnxruntime.disable_telemetry_events()  # the same in Windows
     except (ImportError, OSError) as e:  # a file is missing, or something on the computer took it away
@@ -281,14 +352,17 @@ def _faster_whisper(
 
     ctranslate2.set_log_level(logging.ERROR)  # it suggests other devices on every run
     try:
-        # Not "auto": with an NVIDIA card but without NVIDIA's CUDA libraries, that stops the whole program.
-        how = {"device": os.environ.get(DEVICE_ENV) or "cpu", "compute_type": "auto"}
-        try:  # a model that is here needs no network, and some networks answer with an error
-            loaded = WhisperModel(model, **how, local_files_only=ready(model))
+        if _repo(model) and not ready(model):
+            _download(model, log, endpoint)
+        try:
+            loaded = _open(model, log)
         except Exception:
             if os.path.isdir(model) or not ready(model):
                 raise
-            loaded = WhisperModel(model, **how)  # some of its files are missing
+            _download(model, log, endpoint)  # some of its files are missing
+            loaded = _open(model, log)
+    except Cancelled:
+        raise
     except Exception as e:
         if os.path.isdir(model):
             raise SplitclipError(f"Could not open the speech model in {model}: {e}") from e
@@ -343,11 +417,13 @@ def transcribe(
     start: float = 0.0,
     end: float | None = None,
     on_cues: OnCues | None = None,
+    endpoint: str = "",
 ) -> list[srt.Cue]:
     """Return the speech in a video, or in the part from `start` to `end`, without music and noise marks.
 
     Mandarin ("zh", or found by "auto") comes in simplified characters; "zh-hant" gives traditional ones.
     `on_cues` gets all finished lines so far, and the second up to which the video has been heard.
+    `endpoint` is another address than https://huggingface.co for the first download of the speech model.
     """
     model, language = _model(model), language.lower()
     if not engine(model) and not _is_file(model):
@@ -364,7 +440,7 @@ def transcribe(
         )  # fmt: skip
         if not _is_file(model):
             log("listening with faster-whisper (the first run downloads a model)")
-            return _faster_whisper(wav, model or DEFAULT_MODEL, language, log, start, on_cues)
+            return _faster_whisper(wav, model or DEFAULT_MODEL, language, log, start, on_cues, endpoint)
         log("listening with whisper.cpp")
         cues = _readable(_whisper_cpp(wav, model, language, Path(tmp)))
         cues = [srt.Cue(round(start + c.start, 3), round(start + c.end, 3), c.lines) for c in cues]

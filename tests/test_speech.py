@@ -1,12 +1,14 @@
 import subprocess
+import sys
 import threading
+import time
 import wave
 from types import SimpleNamespace
 
 import pytest
 
 from splitclip import media, speech, srt
-from splitclip.errors import Cancelled
+from splitclip.errors import Cancelled, SplitclipError
 
 
 @pytest.mark.parametrize(
@@ -157,3 +159,65 @@ def test_full_lines_break_at_a_good_place():
     ]
     # Only a little is left: the line may be a bit longer instead.
     assert lines(text + "_car|_drives.") == ["you have to climb around the car while the car drives."]
+
+
+@pytest.fixture
+def hub(tmp_path, monkeypatch):
+    """A place for models, and a download that gets 37 of 100 bytes and then waits."""
+    constants = SimpleNamespace(HF_HUB_CACHE=str(tmp_path))
+    monkeypatch.setitem(sys.modules, "huggingface_hub", SimpleNamespace(constants=constants))
+    folder = tmp_path / "models--Systran--faster-whisper-tiny" / "blobs"
+    folder.mkdir(parents=True)
+    script = """
+import os, pathlib, sys, time
+if "HF_ENDPOINT" in os.environ:
+    sys.exit("no answer from " + os.environ["HF_ENDPOINT"])
+pathlib.Path(sys.argv[2]).write_text("100")
+pathlib.Path(HALF).write_bytes(bytes(37))
+time.sleep(60)
+"""
+    monkeypatch.setattr(speech, "FETCH", script.replace("HALF", repr(str(folder / "x.incomplete"))))
+    monkeypatch.delenv("HF_ENDPOINT", raising=False)
+    return folder
+
+
+def test_the_download_tells_how_far_it_is_and_stops_at_once(hub):
+    stop, said, begin = threading.Event(), [], time.monotonic()
+
+    def log(message):
+        said.append(message)
+        if message.endswith("37%"):
+            stop.set()
+
+    media.cancel_with(stop)
+    try:
+        with pytest.raises(Cancelled):
+            speech._download("tiny", log, "")
+    finally:
+        media.cancel_with(None)
+    assert said == ["downloading the speech model 0%", "downloading the speech model 37%"]
+    assert time.monotonic() - begin < 30 and not list(hub.iterdir())
+
+
+def test_a_failed_download_and_a_chip_that_cannot_be_used(hub, monkeypatch, tmp_path):
+    def whisper(model, device, **_):
+        tried.append(device)
+        if device != "cpu" or not (tmp_path / "ok").exists():
+            raise ValueError(f"no {device}")
+        return Model()
+
+    tried, said = [], []
+    for name in ("ctranslate2", "onnxruntime"):
+        fake = SimpleNamespace(set_log_level=lambda _: None, disable_telemetry_events=lambda: None)
+        monkeypatch.setitem(sys.modules, name, fake)
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=whisper))
+    monkeypatch.setattr(speech, "_listen", lambda *_: "heard")
+    with wave.open(str(tmp_path / "a.wav"), "wb") as f:
+        f.setparams((1, 2, speech.RATE, 0, "NONE", ""))
+    with pytest.raises(SplitclipError, match=r"^Could not load the speech model 'tiny': no answer from http://copy\n"):
+        speech._faster_whisper(tmp_path / "a.wav", "tiny", "auto", said.append, endpoint="http://copy")
+
+    (tmp_path / "ok").touch()
+    monkeypatch.setenv(speech.DEVICE_ENV, "mps")
+    assert speech._faster_whisper(tmp_path / "a.wav", str(tmp_path), "auto", said.append) == "heard"
+    assert tried == ["mps", "cpu"] and said[-1] == "cannot listen on mps, so the processor does it: no mps"

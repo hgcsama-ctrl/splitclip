@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -79,22 +80,27 @@ def check_cancelled() -> None:
         raise Cancelled("Stopped")
 
 
-def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
-    """Run a command, turning a failure into a readable error."""
+def run(
+    cmd: list[str], cwd: Path | None = None, check: bool = True, env: dict[str, str] | None = None,
+    watch: Callable[[], None] | None = None,
+) -> subprocess.CompletedProcess[str]:  # fmt: skip
+    """Run a command, turning a failure into a readable error. `watch` is called while it runs."""
     check_cancelled()
     pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     try:
-        process = subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd)
+        process = subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env)
     except OSError as e:
         raise not_started(Path(cmd[0]).name, e) from e
     with process as child:
         while True:
             try:
-                out, err = child.communicate(timeout=0.3 if getattr(_job, "cancel", None) else None)
+                out, err = child.communicate(timeout=0.3 if watch or getattr(_job, "cancel", None) else None)
                 break
             except subprocess.TimeoutExpired:
                 try:
                     check_cancelled()
+                    if watch:
+                        watch()
                 except Cancelled:
                     child.kill()
                     child.communicate()

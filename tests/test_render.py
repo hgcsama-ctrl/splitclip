@@ -155,6 +155,29 @@ def test_very_short_shots_join_without_a_wrong_time(tmp_path):
 
 
 @pytest.mark.ffmpeg
+def test_all_sources_get_the_same_kind_of_colours(tmp_path):
+    """One red, written in the ways that files from phones, old cameras and screen recorders have it."""
+    ways = {"new": ("bt709", "tv", "bt709"), "old": ("bt601", "tv", "smpte170m"), "full": ("bt601", "pc", "bt470bg")}
+    ways["unlabelled"] = ("bt709", "tv", "unknown")
+    for name, (matrix, levels, label) in ways.items():
+        ffmpeg("-f", "lavfi", "-i", "color=0xC83C3C:s=1280x720:r=10:d=1", "-vf",
+               f"format=gbrp,scale=out_color_matrix={matrix}:out_range={levels},format=yuv420p,"
+               f"setparams=colorspace={label}:range={levels}", "-c:v", "libx264", tmp_path / f"{name}.mp4")  # fmt: skip
+    ffmpeg("-f", "lavfi", "-i", "color=0xC83C3C:s=1280x720:r=10:d=1,format=bgr0", "-c:v", "ffv1", tmp_path / "rgb.mkv")
+    files = [*(f"{name}.mp4" for name in ways), "rgb.mkv"]
+    shots = [{"src": f, "start": 0, "end": 0.1, "layout": "fit"} for f in files]
+    video = render(parse_spec({"id": "a", "format": "16:9", "shots": shots}, tmp_path), tmp_path).video
+    read = [require("ffmpeg"), "-v", "error", "-i", str(video)]
+    raw = subprocess.run([*read, "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    size = 1920 * 1080
+    for at in range(0, len(raw), size * 3 // 2):
+        assert [raw[at + i] for i in (0, size, size * 5 // 4)] == pytest.approx([92, 114, 189], abs=3)
+    stream = [*read, "-c", "copy", "-bsf:v", "h264_mp4toannexb", "-an", "-f", "h264", "-"]
+    units = subprocess.run(stream, capture_output=True, check=True).stdout.split(b"\0\0\1")[1:]
+    assert len({unit.rstrip(b"\0") for unit in units if unit[0] & 31 in (7, 8)}) == 2  # one description for all
+
+
+@pytest.mark.ffmpeg
 def test_silent_still_source(tmp_path):
     """No audio track, a still in the bottom panel, and an odd size."""
     src = tmp_path / "in.mp4"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -18,6 +19,7 @@ from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run, upright
 from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
+BT709 = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 # The same for every shot, so that they join by copying. Without B-frames (`-bf 0`) even a shot of one or two
 # frames starts at the right time.
 H264 = ("-c:v", "libx264", "-crf", "18", "-preset", "faster", "-bf", "0", "-pix_fmt", "yuv420p")
@@ -140,7 +142,19 @@ def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Pat
     return path
 
 
-def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: str, scale: float) -> Path:
+def _matrix(src: Path, info: MediaInfo) -> str:
+    """How a source writes colours as numbers. If it doesn't say, go by its size, as players do."""
+    if info.transfer:
+        return "bt709"  # upright() has converted it
+    text = run([require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(src.resolve())], check=False).stderr
+    video = [line for line in text.splitlines() if ": Video:" in line][info.stream]
+    said = re.search(r"\((?:tv, |pc, )?(bt709|bt2020|bt470|smpte|fcc)", video)
+    if said:
+        return said[1] if said[1] in ("bt709", "bt2020") else "bt601"
+    return "bt709" if info.height >= 720 else "bt601"
+
+
+def _render_shot(shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work: Path, name: str, scale: float) -> Path:
     W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
     # Start early, on the frame grid: in footage with uneven frames, the picture on screen at
@@ -163,6 +177,9 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
         return count - 1
 
     look = "hue=s=0,eq=contrast=1.2:brightness=-0.02" if shot.bw else "null"
+    # Every shot gets the same kind of colours, whatever its source has.
+    colours = f"in_color_matrix={matrix}:out_color_matrix=bt709:out_range=tv,format=yuv420p,{BT709}"
+    look = f"flags=lanczos:{colours},setsar=1,{look}"
     graph = [f"color=c=black:s={W}x{H}:r={FPS}:d={dur}[bg]"]
     base = (
         f"[0:v:{info.stream}]fps={FPS}:start_time=0,tpad=stop_mode=clone:stop_duration={dur},"
@@ -187,16 +204,14 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
             ("scr", screen_in, shot.scr_crop, screen),
         ):
             x, y, w, h = aspect_crop(box, W, panel.height)
-            graph.append(
-                f"{source}crop={w}:{h}:{x}:{y},scale={W}:{panel.height}:flags=lanczos,setsar=1,{look}[{label}]"
-            )
+            graph.append(f"{source}crop={w}:{h}:{x}:{y},scale={W}:{panel.height}:{look}[{label}]")
         graph += [f"[bg][cam]overlay=0:{cam.y}[v0]", f"[v0][scr]overlay=0:{screen.y}[v1]"]
         tag_y, outline = screen.y + 24, False
     else:
         x, y, w, h = shown(shot, info, canvas)
         part = "" if (w, h) == (info.width, info.height) else f",crop={w}:{h}:{x}:{y}"
         w, h, top, bar, outline = canvas.fit(w, h, scale)
-        graph.append(f"{base}{part},scale={w}:{h}:flags=lanczos,setsar=1,{look}[pic]")
+        graph.append(f"{base}{part},scale={w}:{h}:{look}[pic]")
         graph.append(f"[bg][pic]overlay={(W - w) // 2}:{top}[v1]")
         tag_y = top + 24
 
@@ -210,7 +225,7 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
         i = add_input("-f", "concat", "-safe", "0", "-i", _subtitle_track(shot, W, bar, outline, work, name, scale))
         graph.append(f"[{last}][{i}:v]overlay=0:{bar.y}[subbed]")
         last = "subbed"
-    graph.append(f"[{last}]format=yuv420p[vout]")
+    graph.append(f"[{last}]format=yuv420p,{BT709}[vout]")
 
     if info.has_audio:
         audio = f"[0:a:{info.audio}]aresample=48000:async=1:first_pts=0,atrim=start={pre:.4f},asetpts=PTS-STARTPTS,"
@@ -349,11 +364,11 @@ def render_clean(
 def _join(spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path, log: Callable[[str], None]) -> None:
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         work = Path(tmp)
-        names = []
+        names, matrix = [], {src: _matrix(src, info) for src, info in infos.items()}
         for i, shot in enumerate(spec.shots):
             log(f"[{i + 1}/{len(spec.shots)}] {shot.sid} ({shot.duration:.2f}s)")
             scale = TEXT_SIZES[spec.subtitle_size]
-            names.append(_render_shot(shot, infos[shot.src], canvas, work, f"{i:03d}", scale).name)
+            names.append(_render_shot(shot, infos[shot.src], matrix[shot.src], canvas, work, f"{i:03d}", scale).name)
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         log("joining shots")

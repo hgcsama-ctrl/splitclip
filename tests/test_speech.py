@@ -47,3 +47,19 @@ def test_whisper_cpp_gets_the_same_hint(monkeypatch, tmp_path, asked, found, spo
     cues = speech._whisper_cpp(tmp_path / "a.wav", str(tmp_path / "model.bin"), asked, tmp_path)
     assert used["-l"] == spoken and used.get("--prompt", "") == speech.HINTS.get(hint, "")
     assert cues[0].lines == ({"zh": "很乱", "zh-hant": "很亂"}.get(hint, "很亂,"),)
+
+
+def test_lines_start_with_the_voice():
+    numpy = pytest.importorskip("numpy")
+    rate = 16000
+    sound = numpy.random.default_rng(1).normal(size=5 * rate) * 0.001
+    for start, end in ((1.0, 2.0), (2.6, 4.0)):
+        sound[int(start * rate) : int(end * rate)] += numpy.sin(numpy.arange(int((end - start) * rate)) * 0.4) * 0.3
+    words = [(0.5, 1.5, "in the pause"), (1.5, 1.9, "fine"), (1.9, 3.2, "before the pause"), (3.2, 4.0, "fine")]
+    starts = [w[0] for w in speech._snap(words, sound)]
+    assert starts == pytest.approx([0.95, 1.5, 2.55, 3.2], abs=0.03)
+
+
+def test_no_flicker_between_lines():
+    cues = [srt.Cue(0, 1, ("a",)), srt.Cue(1.4, 2, ("b",)), srt.Cue(3, 3.9, ("c",))]
+    assert [c.end for c in speech._readable(cues)] == [1.4, 2.2, 3.9]

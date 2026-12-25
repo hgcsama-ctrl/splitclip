@@ -35,6 +35,8 @@ HINTS = {
     "zh-hant": "以下是普通話的句子，使用繁體中文，並帶有標點符號。",
 }
 
+Word = tuple[float, float, str]  # start, end, text
+
 
 def _model(model: str) -> str:
     return model or os.environ.get(MODEL_ENV, "")
@@ -70,7 +72,7 @@ def _width(text: str) -> int:
     return len(text) + len(CJK.findall(text))
 
 
-def group_words(words: Iterable[tuple[float, float, str]], width: int = 42, seconds: float = 5.0) -> list[srt.Cue]:
+def group_words(words: Iterable[Word], width: int = 42, seconds: float = 5.0) -> list[srt.Cue]:
     """Join words into subtitle-sized cues, breaking at pauses, punctuation and long lines."""
     cues: list[srt.Cue] = []
     text, start, end = "", 0.0, 0.0
@@ -101,13 +103,45 @@ def group_words(words: Iterable[tuple[float, float, str]], width: int = 42, seco
     return cues
 
 
-def _readable(cues: list[srt.Cue], seconds: float = 0.8) -> list[srt.Cue]:
-    """Keep a short word such as "Wait," on screen until it can be read, or until the next line."""
-    until = [c.start for c in cues[1:]] + [float("inf")]
-    return [
-        srt.Cue(c.start, max(c.end, round(min(c.start + seconds, end), 3)), c.lines)
-        for c, end in zip(cues, until, strict=False)
-    ]
+def _loudness(sound: Any) -> Any:
+    """How loud voices are (200 to 3500 Hz, in dB), 100 times a second."""
+    import numpy
+
+    parts = numpy.abs(numpy.fft.rfft(sound[: len(sound) // 160 * 160].reshape(-1, 160), axis=1))[:, 2:35]
+    level = 20 * numpy.log10(numpy.sqrt((parts**2).mean(axis=1)) + 1e-6)
+    return numpy.convolve(level, numpy.ones(3) / 3, "same")
+
+
+def _snap(words: Iterable[Word], sound: Any) -> list[Word]:
+    """Whisper lets a word after a pause begin before the pause or in it. Move it to where the voice begins."""
+    import numpy
+
+    level, out = _loudness(sound), []
+    for start, end, text in words:
+        first = int(start * 100)
+        part = level[first : int(min(end, start + 1.5) * 100)]
+        if len(part) > 8:
+            silence = numpy.percentile(level[max(0, first - 200) : first + 300], 10)
+            voice = numpy.percentile(level[first : first + 200], 80)
+            loud = numpy.flatnonzero(part > max(silence + 10, voice - 14))
+            quiet = numpy.diff(loud, prepend=-1)  # how long it was quiet before each loud moment
+            begins = loud[(quiet > 20) | (loud == loud[:1]) & (quiet > 9)]  # nobody notices less than that
+            if len(begins):
+                start = round(start + float(begins[-1]) / 100 - 0.05, 3)
+        out.append((start, end, text))
+    return out
+
+
+def _readable(cues: list[srt.Cue], seconds: float = 0.8, blink: float = 0.5) -> list[srt.Cue]:
+    """Keep a short word such as "Wait," on screen until it can be read, or until the next line.
+
+    An empty screen for less than half a second looks like a flicker, so then the line stays until the next one.
+    """
+    out = []
+    for c, after in zip(cues, [c.start for c in cues[1:]] + [float("inf")], strict=False):
+        end = max(c.end, round(min(c.start + seconds, after), 3))
+        out.append(srt.Cue(c.start, after if 0 < after - end < blink else end, c.lines))
+    return out
 
 
 def _simplified(text: str) -> str:
@@ -204,13 +238,13 @@ def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], N
         initial_prompt=HINTS.get(language),
     )
 
-    def words() -> Iterable[tuple[float, float, str]]:
+    def words() -> Iterable[Word]:
         for segment in segments:  # each step of this loop is where the work happens
             check_cancelled()
             log(f"listening {min(99, int(100 * segment.end / max(about.duration, 1)))}%")
             yield from ((w.start, w.end, w.word) for w in segment.words or [])
 
-    return _tidy(group_words(words()), language)
+    return _tidy(group_words(_snap(words(), sound)), language)
 
 
 def transcribe(

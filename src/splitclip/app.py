@@ -398,6 +398,7 @@ class Studio:
         todo = _without(_together(asked), _heard(project))
         if not todo:
             raise SplitclipError("There are subtitles for all of this already")
+        amount = sum(b - a for a, b in todo)
         edges = {0.0, length, *(t for part in _heard(project) for t in part)}
 
         def broken(cue: srt.Cue, start: float, end: float) -> bool:
@@ -413,7 +414,7 @@ class Studio:
             def progress(text: str) -> None:
                 if at := re.fullmatch(r"listening (\d+)%", text):  # of everything that was asked for
                     done = before + (end - start) * int(at[1]) / 100
-                    text = f"listening {100 * done / sum(b - a for a, b in todo):.0f}%"
+                    text = f"listening {100 * done / amount:.0f}%"
                 log(text)
 
             def more(cues: list[srt.Cue], until: float) -> None:
@@ -439,7 +440,7 @@ class Studio:
                 before += end - start
             return len(self.jobs[pid]["rows"])
 
-        self.start(pid, "speech", work, run=run, rows=[], heard=_heard(project), kept=0)
+        self.start(pid, "speech", work, run=run, rows=[], heard=_heard(project), kept=0, amount=amount)
         with self.lock:  # from here on, another tab that still shows the old lines cannot save over the new ones
             project = self.load(pid)
             project.setdefault("heard", _heard(project))

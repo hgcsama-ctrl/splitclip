@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from splitclip import overlay, srt
+from splitclip import fonts, overlay, srt
 from splitclip.audit import audit
 from splitclip.cli import build_parser, main
 from splitclip.errors import SplitclipError
@@ -71,10 +71,41 @@ def test_text_is_checked_against_the_panel_it_gets(tmp_path):
 
 
 def test_big_letters_break_into_two_even_rows():
-    rows = overlay.halves("one two three four five six", 40)
+    rows = overlay.halves("one two three four five six", 40, 400)
     assert rows == ["one two three", "four five six"]
-    assert "".join(overlay.halves("这句话，要分成两行才好看", 40)) == "这句话，要分成两行才好看"
-    assert overlay.halves("Supercalifragilistic", 40) == ["Supercalifragilistic"]
+    assert "".join(overlay.halves("这句话，要分成两行才好看", 40, 400)) == "这句话，要分成两行才好看"
+    assert overlay.halves("Supercalifragilistic", 40, 400) == ["Supercalifragilistic"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "width"),
+    [
+        (["我们先说结论，", "这个东西一共花了三百块"], 990),
+        (["我们先说结论 ", "这个东西一共花了三百块"], 990),  # a space in place of the comma
+        (["我们先说结论，这个", "东西一共花了三百块"], 520),  # after the comma, the second row would be too long
+        (["好，这个东西", "一共花了三百块"], 990),  # and here the first one very short
+        (["Give me a second, ", "I will open the door for you"], 990),
+    ],
+)
+def test_two_rows_break_at_a_pause(rows, width):
+    assert overlay.halves("".join(rows), 50, width) == [row.strip() for row in rows]
+
+
+def test_rows_never_break_inside_a_word_or_number():
+    for text in ("Я совсем не знаю что делать", "오늘은 정말 좋은 날씨라서 갔어요", "I said we don’t need any of it"):
+        _, face = fonts.pick(text)
+        for width in range(150, 600, 30):
+            assert " ".join(overlay.wrap(text, 40, width, face)) == text
+        assert " ".join(overlay.halves(text, 40, 990, face)) == text
+    for number in ("1280块", "42.5%", "一百二十八"):
+        for before in range(3, 12):
+            text = "这一整套设备大概要花掉"[:before] + number + "左右才能买到"
+            assert any(number in row for row in overlay.halves(text, 40, 990))
+
+
+def test_small_letters_do_not_leave_one_word_alone():
+    size, rows = overlay.fit("We should go to the store before it closes, because there is no milk", 600, 32, 24)
+    assert (size, rows) == (24, ["We should go to the store before it closes,", "because there is no milk"])
 
 
 def test_bigger_letters_still_fit_their_panel():

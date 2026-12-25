@@ -252,6 +252,13 @@ def test_the_editor_goes_on_with_the_answer_of_an_agent(tmp_path, monkeypatch, c
     assert [(c["text"], c["translation"]) for c in project["cues"]] == [("Hello there.", "你好"), ("Full send.", "")]
     assert project["segments"][0] == {"start": 1.0, "end": 2.0, "layout": "crop", "pic_crop": [10, 10, 300, 300]}
     assert project["swap"] and project["picked"] and Path(project["video"]).is_file()
+    assert main([str(folder), "--no-browser", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["url"] == "[]/talk"  # the same project, with what was changed in it
+    (tmp_path / "b.txt").write_text("CUT 2-4\n", encoding="utf-8")
+    assert main(["cut", str(folder), str(tmp_path / "b.txt"), "-o", str(tmp_path / "out")]) == 0
+    capsys.readouterr()
+    assert main([str(folder), "--no-browser", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["url"] == "[]/talk-2"  # another answer, another clip
 
 
 @pytest.mark.parametrize(

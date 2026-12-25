@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import re
@@ -114,11 +115,16 @@ def _is_brief(path: str) -> bool:
 
 
 def _open_brief(folder: Path) -> str:
-    """Make an editor project out of what an agent made, and return its id."""
+    """The id of an editor project with what an agent made. The same clip opens the same project again."""
     video, fields = for_editor(folder)
     probe(video)  # fail before making a folder
     studio = app.Studio(app.home())
-    return studio.create(studio.new_folder(folder.resolve().name), video, video.name, **fields)["id"]
+    made_from = hashlib.sha256(json.dumps([str(video), fields], sort_keys=True).encode()).hexdigest()
+    for project in studio.projects():
+        if studio.load(project["id"]).get("made_from") == made_from:
+            return project["id"]
+    name = studio.new_folder(folder.resolve().name)
+    return studio.create(name, video, video.name, made_from=made_from, **fields)["id"]
 
 
 def _ui(args: argparse.Namespace) -> int:

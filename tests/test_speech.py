@@ -129,3 +129,31 @@ def test_pieces_are_cut_where_it_is_quiet(tmp_path):
     with wave.open(str(tmp_path / "a.wav"), "rb") as f:
         first, second = speech._piece(f, 20), speech._piece(f, 60)
     assert 17 < len(first) / speech.RATE < 18 and len(first) + len(second) == len(sound)
+
+
+def lines(text, seconds=0.2):
+    words = [w.replace("_", " ") for w in text.split("|")]
+    return [c.lines[0] for c in speech.group_words([(i * seconds, (i + 1) * seconds, w) for i, w in enumerate(words)])]
+
+
+def test_numbers_and_names_stay_whole():
+    assert lines("涨了|42.|5%|了。|看|chat.|com|吧") == ["涨了42.5%了。", "看chat.com吧"]
+    assert lines("|".join("今天的收入一共是两百三十一块钱大约") + "|1|2|3|4") == [
+        "今天的收入一共是两百三十一块钱大约1234"
+    ]
+    assert lines(
+        "|".join("今天我这一个月的收入加起来一共是两百多块") + "|1,|000|" + "|".join("但是我还没有算上奖金")
+    ) == [
+        "今天我这一个月的收入加起来一共是两百多块",
+        "1,000但是我还没有算上奖金",
+    ]
+
+
+def test_full_lines_break_at_a_good_place():
+    text = "_you|_have|_to|_climb|_around|_the|_car|_while|_the|"
+    assert lines(text + "_car|_is|_driving|_down|_a|_very|_long|_hill") == [
+        "you have to climb around the car while",
+        "the car is driving down a very long hill",
+    ]
+    # Only a little is left: the line may be a bit longer instead.
+    assert lines(text + "_car|_drives.") == ["you have to climb around the car while the car drives."]

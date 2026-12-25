@@ -27,6 +27,13 @@ MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
 DEFAULT_MODEL = "small"
 CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 STOPS, COMMAS = "。！？.!?", "，、；,;"
+LONGER = 14  # how much wider than usual a line may be to hold the end of a sentence: still two rows of large letters
+# English words that belong to the next line.
+JOINING = re.compile(
+    "a|an|the|and|or|but|of|to|in|on|at|for|with|is|are|was|were|be|my|your|his|her|our|their|its|i|you|he|she|it|"
+    "we|they|this|that|i'm|it's|as|if|so|by|from|than|because",
+    re.IGNORECASE,
+)
 # Whisper marks sounds that are not speech, such as [MUSIC] or (applause).
 NOISE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 # Without a hint Whisper often writes Mandarin in traditional characters, unpunctuated.
@@ -76,34 +83,66 @@ def _width(text: str) -> int:
     return len(text) + len(CJK.findall(text))
 
 
+def _glued(word: str, after: str) -> bool:
+    """Whether two words are parts of one, such as 42. and 5%, which Whisper hears apart in Chinese."""
+    return bool(re.search(r"\w[.,:]?$", word, re.ASCII) and re.match(r"[\w%]|[.,:]\w", after, re.ASCII))
+
+
+def _loose(line: list[Word], after: str) -> int:
+    """How many words at the end of a full line belong to the next one, such as "of the"."""
+    n = 0
+    while n < min(3, len(line) - 2):
+        word = line[-1 - n][2]
+        if not JOINING.fullmatch(word.strip()) and not _glued(word, after):
+            break
+        n, after = n + 1, word
+    return n
+
+
 def group_words(words: Iterable[Word], width: int = 42, seconds: float = 5.0) -> list[srt.Cue]:
     """Join words into subtitle-sized cues, breaking at pauses, punctuation and long lines."""
-    cues: list[srt.Cue] = []
-    text, start, end = "", 0.0, 0.0
+    words, cues, line = list(words), [], []
 
-    def flush() -> None:
-        line = text.strip()
+    def full(line: list[Word], more: int = 0) -> bool:
+        long = _width("".join(w[2] for w in line)) > width + more
+        return long or line[-1][1] - line[0][0] > seconds + more / 10
+
+    def stop(i: int) -> str:
+        """What ends after this word: "." for a sentence or before a pause, "," for a part of a sentence."""
+        if i == len(words) - 1 or words[i + 1][0] - words[i][1] > 0.6:
+            return "."
+        mark = "" if _glued(words[i][2], words[i + 1][2]) else words[i][2].rstrip()[-1:]
+        return "" if not mark else "." if mark in STOPS else "," if mark in COMMAS else ""
+
+    def soon(i: int, line: list[Word]) -> bool:
+        """Whether a line that is only a little longer holds the rest of the sentence or its part."""
+        while not full(line := [*line, words[i]], LONGER):
+            if stop(i):
+                return True
+            i += 1
+        return False
+
+    def flush(line: list[Word]) -> None:
+        text, start, end = "".join(w[2] for w in line).rstrip(), line[0][0], round(line[-1][1], 3)
         last = cues[-1] if cues else None
         # Don't leave a word or two of a sentence alone on screen.
-        if last and _width(line) < 10 and start - last.end < 0.1 and last.lines[0][-1] not in STOPS:
-            space = " " if text.startswith(" ") else ""
-            cues[-1] = srt.Cue(last.start, round(end, 3), (last.lines[0] + space + line,))
-        elif line:
-            cues.append(srt.Cue(round(start, 3), round(end, 3), (line,)))
+        joins = last and start - last.end < 0.1 and last.lines[0][-1] not in STOPS
+        if joins and _width(text) < 10 and _width(last.lines[0] + text) <= width + LONGER:
+            cues[-1] = srt.Cue(last.start, end, (last.lines[0] + text,))
+        elif text:
+            cues.append(srt.Cue(round(start, 3), end, (text.strip(),)))
 
-    for w_start, w_end, word in words:
-        mark = text.rstrip()[-1:]
-        full = _width(text + word) > width or w_end - start > seconds
-        pause = w_start - end > 0.6 or (mark and mark in STOPS)
-        clause = mark and mark in COMMAS and _width(text) > width * 0.4
-        if text and (full or pause or clause):
-            flush()
-            text = ""
-        if not text:
-            start = w_start
-        text, end = text + word, w_end
-    if text:
-        flush()
+    for i, word in enumerate(words):
+        cut, mark = 0, stop(i - 1) if line else ""
+        if mark == "." or (mark == "," and _width("".join(w[2] for w in line)) > width * 0.4):
+            cut = len(line)
+        elif line and full([*line, word]) and not soon(i, line):
+            cut = len(line) - _loose(line, word[2])
+        if cut:
+            flush(line[:cut])
+        line = [*line[cut:], word]
+    if line:
+        flush(line)
     return cues
 
 
@@ -285,7 +324,7 @@ def _listen(
             check_cancelled()
             done = (until - seconds + segment.end) * RATE / sound.getnframes()
             log(f"listening {min(99, int(100 * done))}%")
-            words += [(w.start, w.end, w.word) for w in segment.words or []]
+            words += [(float(w.start), float(w.end), w.word) for w in segment.words or []]
             # A high temperature means that Whisper was lost. It forgets such text itself.
             before = [] if segment.temperature > 0.5 else [*before, *segment.tokens][-223:]
         at = start + until - seconds

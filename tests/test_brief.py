@@ -275,3 +275,18 @@ def test_doctor_notices_an_ffmpeg_that_lacks_something(monkeypatch):
     monkeypatch.setattr("splitclip.audit.TRIAL", "color=s=64x64,no_such_filter[v];sine[s]")
     rows = {name: (ok, detail) for name, _, ok, detail in checkup()}
     assert not rows["ffmpeg"][0] and "no_such_filter" in rows["ffmpeg"][1]
+
+
+def test_a_second_try_after_a_failed_download_uses_the_same_folder(tmp_path, monkeypatch):
+    video = Path(json.loads((prepared(tmp_path, CUES) / "spec.json").read_text())["src"])
+    monkeypatch.setattr("splitclip.speech.engine", lambda model="": "fake")
+    monkeypatch.setattr("splitclip.speech.transcribe", lambda *a, **k: CUES)
+
+    def offline(url, dest):
+        raise SplitclipError("offline")
+
+    monkeypatch.setattr("splitclip.ingest.download", offline)
+    with pytest.raises(SplitclipError, match="offline"):
+        brief("https://example.com/abc", tmp_path / "new")
+    monkeypatch.setattr("splitclip.ingest.download", lambda url, dest: dest.write_bytes(video.read_bytes()))
+    assert brief("https://example.com/abc", tmp_path / "new").folder == tmp_path / "new" / "abc"

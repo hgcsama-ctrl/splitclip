@@ -148,12 +148,13 @@ def ingest(
     spec_path = folder / "spec.json"
     if spec_path.exists() and not force:
         raise SplitclipError(f"{spec_path} already exists. Use --force to replace it, or --id for a new folder.")
-    mark = folder / ORIGIN
+    mark, said = folder / ORIGIN, f"{origin(source)} {language} {model or '-'}"
     if is_url(source):
         video = folder / "source.mp4"
         folder.mkdir(parents=True, exist_ok=True)
         if not video.exists() or not mark.is_file() or mark.read_text().split()[:1] != [origin(source)]:
             video.unlink(missing_ok=True)
+            mark.write_text(said)  # so that a second try after an error goes on in this folder
             log("downloading")
             download(source, video)
         src = video.name
@@ -162,7 +163,7 @@ def ingest(
         src = str(video)
     info = probe(video)
     folder.mkdir(parents=True, exist_ok=True)
-    mark.write_text(f"{origin(source)} {language} {model or '-'}")
+    mark.write_text(said)
 
     transcript = None
     cues: list[srt.Cue] = []

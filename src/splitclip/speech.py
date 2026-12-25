@@ -71,7 +71,7 @@ Word = tuple[float, float, str]  # start, end, text
 OnCues = Callable[[list[srt.Cue], float], None]
 RATE = 16000  # samples per second, what Whisper needs
 # How many seconds to listen to at a time. The first piece is short, so that the first lines come soon.
-FIRST, PIECE = 60, 600
+FIRST, PIECE = 60, 300
 OFTEN = 2  # seconds to wait at least before finished lines of a piece are handed on again
 
 
@@ -428,7 +428,8 @@ def _listen(
                     on_cues(cues + lines[:-2], lines[-2].start)
                 told = time.monotonic()
             check_cancelled()  # only now, so that a stop keeps what was heard until then
-        if sum(w[2].strip()[-1:] in STOPS + COMMAS for w in words[-150:]) < len(words[-150:]) / 25:
+        last = words[-150:]
+        if sum(w[2].strip()[-1:] in STOPS + COMMAS for w in last) < len(last) / 25:
             before = []  # hardly any punctuation: begin again
         cues += _lines(words, samples, language, at)
         if on_cues:

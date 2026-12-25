@@ -105,10 +105,18 @@ def long_sound(tmp_path, monkeypatch):
 def test_long_sound_is_heard_piece_by_piece(long_sound):
     model, said, seen = Model("zh"), [], []
     cues = speech._listen(model, long_sound, "auto", said.append, 100.0, lambda c, until: seen.append((c, until)))
-    assert model.heard == [(60, "zh", speech.HINTS["zh"]), (600, "zh", [1]), (340, "zh", [1, 2])]
-    assert [(c.start, c.end, c.lines) for c in cues] == [(t, t + 2, ("你好",)) for t in (102, 162, 762)]
-    assert seen == [(cues[:1], 160), (cues[:2], 760), (cues, 1100)]
-    assert said == [f"listening {n}%" for n in (0, 0, 6, 66)]
+    assert model.heard == [(60, "zh", speech.HINTS["zh"])] + [
+        (seconds, "zh", list(range(1, n))) for n, seconds in enumerate((300, 300, 300, 40), 2)
+    ]
+    assert [(c.start, c.end, c.lines) for c in cues] == [(t, t + 2, ("你好",)) for t in (102, 162, 462, 762, 1062)]
+    assert seen == [(cues[:n], until) for n, until in enumerate((160, 460, 760, 1060, 1100), 1)]
+    assert said == [f"listening {n}%" for n in (0, 0, 6, 36, 66, 96)]
+
+
+def test_a_long_silence_in_front_does_not_decide_the_language(long_sound):
+    guesses = iter([("nn", 0.3, []), ("zh", 0.9, [])])
+    model = SimpleNamespace(model=Model.model, detect_language=lambda samples, vad_filter: next(guesses))
+    assert speech._language(model, long_sound) == "zh" and long_sound.tell() == 0
 
 
 @pytest.fixture
@@ -138,7 +146,7 @@ def test_finished_lines_come_while_a_piece_is_heard(long_sound, talk):
     cues = speech._listen(
         talk, long_sound, "en", lambda _: None, 0.0, lambda c, until: seen.append((talk.heard, until, c))
     )
-    assert len(seen) == 97  # not again for the second part, and not while a piece has only one or two lines
+    assert len(seen) == 95  # not again for the second part, and not while a piece has only one or two lines
     for heard, until, given in seen:
         assert given == cues[: len(given)] and all(c.start >= until for c in cues[len(given) :])
         assert heard - until <= 20 and (not given or given[-1].end <= until)
@@ -191,7 +199,7 @@ def test_what_whisper_hears_in_music_is_no_subtitle(long_sound, text):
 
     model.transcribe = transcribe
     cues = speech._listen(model, long_sound, "zh", lambda _: None, 0.0, None)
-    assert [c.lines for c in cues] == [("你好",)] * 3
+    assert [c.lines for c in cues] == [("你好",)] * 5
     assert all(99 not in hint for *_, hint in model.heard[1:])
 
 
@@ -199,7 +207,7 @@ def test_a_piece_without_punctuation_is_no_example_for_the_next_one(long_sound, 
     model = Model("en")
     monkeypatch.setattr(speech, "COMMAS", "")
     speech._listen(model, long_sound, "en", lambda _: None, 0.0, None)
-    assert [hint for *_, hint in model.heard] == [speech.HINTS["en"]] * 3
+    assert [hint for *_, hint in model.heard] == [speech.HINTS["en"]] * 5
 
 
 def test_stopping_keeps_what_was_heard(long_sound):

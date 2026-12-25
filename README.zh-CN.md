@@ -59,8 +59,8 @@
 | 提示找不到 `uvx` | 新开一个终端窗口，旧窗口还不认识刚装好的 uv。 |
 | 第 2 步的命令一直下不动，或者报错 Request failed | 多半是连不上 GitHub 或 PyPI。先在同一个终端里运行这两行，换成国内镜像，再运行第 2 步的命令：<br>`export UV_PYTHON_INSTALL_MIRROR=https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone`<br>`export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple`<br>这是南京大学和清华大学的镜像，不是我们维护的。 |
 | 浏览器没有打开 | 把终端（黑色窗口）里 splitclip is open at 后面的地址复制到浏览器。 |
-| 语音模型下载失败 | 多半是打不开 huggingface.co。在同一个终端里设置镜像，再重新启动 splitclip。macOS、Linux：`export HF_ENDPOINT=https://hf-mirror.com`；PowerShell：`$env:HF_ENDPOINT = "https://hf-mirror.com"`。这是第三方镜像，也可以换成你信任的其他地址。 |
-| 字幕错得很多 | 在第 2 步「改字幕」里点「更多」，把「自动识别」改成具体的语言，再点「重新听写」。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。Windows 版这样设：按 Win+R，运行 `setx SPLITCLIP_WHISPER_MODEL medium`，再重新打开 splitclip。它会下载约 1.5 GB，只下一次，要能打开 huggingface.co。 |
+| 语音模型下载失败 | 点错误提示旁边的「换镜像网站再下载」，它会改从 hf-mirror.com 下载。那是第三方镜像，不是我们维护的。想用别的地址，就在启动前设好环境变量 `HF_ENDPOINT`。 |
+| 字幕错得很多 | 只有几个错字，在第 2 步点「帮我改错别字」，让 AI 一次改完。整段都不对，就在第 2 步「改字幕」里点「更多」，把「自动识别」改成具体的语言，再点「重新听写」。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。Windows 版这样设：按 Win+R，运行 `setx SPLITCLIP_WHISPER_MODEL medium`，再重新打开 splitclip。它会下载约 1.5 GB，只下一次，要能打开 huggingface.co。 |
 | 提示 No Chinese-capable font found | 安装 Noto Sans CJK，或者把 `SPLITCLIP_FONT` 设成一个字体文件。 |
 | Mac 上不想要了 | 先把做好的视频存到别处，再删掉用户目录下的 `splitclip` 文件夹。然后在终端运行 `uv cache clean`，删掉下载来的程序；再删掉 `~/.cache/huggingface`，那是语音模型。后两步会影响其他用到 uv 或 Hugging Face 的软件。 |
 | 其他问题 | 点编辑器右上角的「卡住了？」，把里面的文字发给作者。编辑器打不开，就到 [B 站视频的评论区](https://www.bilibili.com/video/BV18MSYzSEx2/)说一声，写上黑色窗口里最后几行字。有 GitHub 账号的，也可以[在这里说](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml)。 |
@@ -69,10 +69,10 @@
 
 ## 能做什么
 
-- **自动字幕**，在本机识别视频里说的话。
+- **自动字幕**，在本机识别视频里说的话，听好一句出来一句。视频很长的话，可以先选好片段，只给那一段配。中文直接写成简体，也可以选繁體。
 - **双语排版。** 主字幕加译文，重点变色。长句先缩小，再换行。
-- **让 AI 帮忙，不用 API key。** 把提示词复制给任何一个 AI 聊天工具，再把回答粘贴回来，译文和推荐片段就都有了。
-- **上面人脸、下面屏幕**，适合直播和教程；其他视频用完整画面。
+- **让 AI 帮忙，不用 API key。** 把提示词复制给任何一个 AI 聊天工具，再把回答粘贴回来，译文和推荐片段就都有了。听错的字也能让它一次改完。
+- **画面三种摆法**：上面人脸、下面屏幕，适合直播和教程；完整画面；或者只放大其中一块，比如一个人。画面中途变了样，可以从那一刻起换一个框。
 - **剪一次，出多种尺寸。** 可以同时导出给几个平台。
 - **想换软件也行。** 一键导出没有字幕的视频，加上每种语言一个 `.srt`，拖进剪映、CapCut 或 Premiere 接着改。
 - **自己检查成片。** 每次导出都会查黑屏、画面定格、静音、响度异常和字幕重叠。

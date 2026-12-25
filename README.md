@@ -56,7 +56,7 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 | Smart App Control in Windows blocks it, with no button to run it | Right-click the zip you downloaded, choose Properties, tick Unblock and unzip it again. If that doesn't help, this computer only runs programs it knows: try another one. |
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
 | No page opens | Copy the address after "splitclip is open at" from the terminal, or the black window, into your browser. |
-| The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
+| The speech model doesn't download | If huggingface.co is blocked for you, press “Try the mirror site” beside the error. It downloads from hf-mirror.com, which is run by somebody else. For another address, set the environment variable `HF_ENDPOINT` before you start splitclip. |
 | Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
 | You want to remove it from a Mac | Save your finished clips somewhere else and delete the `splitclip` folder in your home folder. Run `uv cache clean` to delete the program, and delete `~/.cache/huggingface`, the speech model. The last two also affect other tools that use uv or Hugging Face. |
@@ -66,10 +66,10 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 
 ## What it does
 
-- **Automatic subtitles** in the language spoken, made on your machine.
+- **Automatic subtitles** in the language spoken, made on your machine. Lines appear while it listens. For a long video, pick a part first and listen to just that.
 - **Two languages, laid out properly.** Main line and translation, colour emphasis. Long lines shrink, then wrap.
-- **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut.
-- **Camera above, screen below** for streams and tutorials, or the whole picture for anything else.
+- **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut. It can correct misheard words too.
+- **Three ways to place the picture**: the camera above and the screen below, for streams and tutorials; the whole picture; or one part of it shown large, such as one person. When the picture changes halfway, the boxes can change with it.
 - **One edit, every shape.** Export for several platforms at once.
 - **Go on in another editor.** Export the clip without subtitles plus one `.srt` for each language, for CapCut, Jianying or Premiere.
 - **Checks its own work.** Every export is searched for black frames, frozen picture, silence, wrong loudness and overlapping subtitles.

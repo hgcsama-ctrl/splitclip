@@ -2,6 +2,21 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.6.0 - unreleased
+
+- **No more waiting for a long video.** Subtitles appear line by line while splitclip listens, a stop keeps them, and you can go on later. If you mark a part first, it listens to just that part.
+- **A third way to place the picture: one part of it, shown large.** For one person in a wide picture, or one corner of the screen.
+- **The boxes can change during the clip.** Six small pictures in step 3 show how the clip looks from start to end. Click one that is wrong and press “Use other boxes from here on”.
+- **An AI can correct misheard words.** The lines it changed are marked, with the old words and a way back.
+- The message for an AI is a third shorter, so a video of up to about an hour fits into one message of the chats with a limit. A longer one is sent in parts.
+- When an AI numbers its translations wrongly, the editor says so instead of filling in the wrong lines, and has a message ready to send back.
+- The translation becomes the big line for every chosen part. Before, that failed for parts after the 40th subtitle.
+- The first download of the speech model shows how far it is and can be stopped. If it fails, one button tries a mirror site.
+- Starting splitclip a second time opens the editor that is already running. Two copies on one project no longer damage each other's videos.
+- When the program has stopped, the page shows the command that starts it again.
+- A full disk is explained in plain words, and no longer locks you into the project.
+- The time that is left counts down instead of up.
+
 ## 0.5.0 - 2026-12-26
 
 - **An app for Windows: unzip it and double-click.** Python, ffmpeg and the speech model are inside, so there is nothing to install and nothing more to download. GitHub builds it from this code and tries it on a clean Windows computer before every release.

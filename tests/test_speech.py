@@ -170,6 +170,31 @@ def test_words_to_come_change_only_the_last_two_lines():
             assert some == lines[: len(some)]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目",
+        "字幕by索兰娅",
+        "并且使用简体中文的符号。",
+        speech.HINTS["zh-hant"],
+        speech.HINTS["en"],
+    ],
+)
+def test_what_whisper_hears_in_music_is_no_subtitle(long_sound, text):
+    model = Model("zh")
+    said = model.transcribe
+
+    def transcribe(samples, **options):
+        segments, info = said(samples, **options)
+        word = SimpleNamespace(start=5.0, end=9.0, word=text)
+        return [*segments, SimpleNamespace(end=9.0, words=[word], temperature=0.0, tokens=[99])], info
+
+    model.transcribe = transcribe
+    cues = speech._listen(model, long_sound, "zh", lambda _: None, 0.0, None)
+    assert [c.lines for c in cues] == [("你好",)] * 3
+    assert all(99 not in hint for *_, hint in model.heard[1:])
+
+
 def test_a_piece_without_punctuation_is_no_example_for_the_next_one(long_sound, monkeypatch):
     model = Model("en")
     monkeypatch.setattr(speech, "COMMAS", "")

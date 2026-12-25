@@ -56,10 +56,16 @@ NOISE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
 # Whisper goes on the way it began, so give it a good beginning. Without one it often writes no punctuation,
 # and Mandarin in traditional characters.
 HINTS = {
-    "en": "Hello, everyone. Are you ready? Yes, I am. So, let's begin!",
+    "en": "These are spoken sentences, written with commas, full stops and question marks. Is that clear? Yes, it is.",
     "zh": "以下是普通话的句子，使用简体中文，并带有标点符号。",
     "zh-hant": "以下是普通話的句子，使用繁體中文，並帶有標點符號。",
 }
+# What it hears in music: such a beginning, or the credits of the videos it has learnt from.
+MADE_UP = re.compile(
+    "spoken sentences, written|以下是普通[话話]的句子|[简簡繁][体體]中文.{0,8}符[号號]|[请請]不吝(?![赐賜指])|"
+    r"明[镜鏡][与與][点點]|[点點]{2}[栏欄]|索[兰蘭][娅婭]|字幕志[愿願]者|amara\.org",
+    re.IGNORECASE,
+)
 
 Word = tuple[float, float, str]  # start, end, text
 OnCues = Callable[[list[srt.Cue], float], None]
@@ -240,7 +246,8 @@ def _tidy(cues: list[srt.Cue], language: str) -> list[srt.Cue]:
     """Leave out music and noise marks, and tidy up Mandarin."""
     if language.startswith("zh"):
         cues = [srt.Cue(c.start, c.end, tuple(_mandarin(line, language) for line in c.lines)) for c in cues]
-    return [c for c in cues if "".join(c.lines) and not NOISE.fullmatch(" ".join(c.lines))]
+    texts = [" ".join(c.lines) for c in cues]
+    return [c for c, x in zip(cues, texts, strict=True) if x and not NOISE.fullmatch(x) and not MADE_UP.search(x)]
 
 
 def _whisper_cpp(wav: Path, model: str, language: str, work: Path) -> list[srt.Cue]:
@@ -410,9 +417,11 @@ def _listen(
         for segment in segments:  # each step of this loop is where the work happens
             done = (until - seconds + segment.end) * RATE / sound.getnframes()
             log(f"listening {min(99, int(100 * done))}%")
-            words += [(float(w.start), float(w.end), w.word) for w in segment.words or []]
-            # A high temperature means that Whisper was lost. It forgets such text itself.
-            before = [] if segment.temperature > 0.5 else [*before, *segment.tokens][-223:]
+            said = [(float(w.start), float(w.end), w.word) for w in segment.words or []]
+            if not MADE_UP.search("".join(w[2] for w in said)):
+                words += said
+                # A high temperature means that Whisper was lost. It forgets such text itself.
+                before = [] if segment.temperature > 0.5 else [*before, *segment.tokens][-223:]
             if on_cues and time.monotonic() - told > OFTEN:
                 lines = _lines(words, samples, language, at)
                 if len(lines) > 2:  # the words to come can still change the last two, but none before them

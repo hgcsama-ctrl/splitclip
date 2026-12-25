@@ -244,10 +244,10 @@ def test_the_editor_goes_on_with_the_answer_of_an_agent(tmp_path, monkeypatch, c
     assert main(["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "out"), "--name", "打工"]) == 0
     assert (tmp_path / "out" / "打工-9x16.mp4").is_file()
     monkeypatch.setenv("SPLITCLIP_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("splitclip.app.serve", lambda v, port, browser, idle, announce: announce(f"[{v}]/#key=x"))
+    monkeypatch.setattr("splitclip.app.serve", lambda v, port, browser, idle, tell, pid="": tell(f"[{v}]/{pid}", True))
     capsys.readouterr()
     assert main([str(folder), "--no-browser", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["url"] == "[]/#key=x&project=talk"
+    assert json.loads(capsys.readouterr().out)["url"] == "[]/talk"
     project = json.loads((tmp_path / "home" / "talk" / "project.json").read_text(encoding="utf-8"))
     assert [(c["text"], c["translation"]) for c in project["cues"]] == [("Hello there.", "你好"), ("Full send.", "")]
     assert project["segments"][0] == {"start": 1.0, "end": 2.0, "layout": "crop", "pic_crop": [10, 10, 300, 300]}

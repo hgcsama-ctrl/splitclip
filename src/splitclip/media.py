@@ -14,6 +14,7 @@ import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from .errors import Cancelled, SplitclipError, not_started
@@ -33,14 +34,26 @@ class MediaInfo:
     audio: int = 0  # which audio track: the one players choose, so words and sound match
 
 
+@lru_cache
+def _usable(path: str) -> bool:
+    """Whether a program of ffmpeg starts and is not older than 5: Ubuntu 22.04 has 4.4, which can't join the parts."""
+    try:
+        said = subprocess.run([path, "-version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    version = re.match(rb"\w+ version n?(\d+)\.", said.stdout)  # builds from git have no such number
+    return not said.returncode and (not version or int(version[1]) >= 5)
+
+
 def find_ffmpeg() -> str | None:
     """The system ffmpeg, or the one bundled with the imageio-ffmpeg package. The Windows app uses its own."""
-    if not os.environ.get(APP_ENV) and (path := shutil.which("ffmpeg")):
-        return path
+    system = None if os.environ.get(APP_ENV) else shutil.which("ffmpeg")
+    if system and _usable(system):
+        return system
     try:
         import imageio_ffmpeg
     except ImportError:
-        return None
+        return system
     try:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except RuntimeError:  # there is none, or it does not start: then whoever runs it learns the reason
@@ -187,13 +200,14 @@ def _probe_with_ffmpeg(path: Path) -> MediaInfo:
 def probe(path: Path) -> MediaInfo:
     if not path.is_file():
         raise SplitclipError(f"Video not found: {path}")
-    if os.environ.get(APP_ENV) or not shutil.which("ffprobe"):
+    tool = None if os.environ.get(APP_ENV) else shutil.which("ffprobe")
+    if not tool or not _usable(tool):
         return _probe_with_ffmpeg(path)
     entries = (
         "format=duration:stream=codec_type,width,height,sample_aspect_ratio,color_transfer"
         ":stream_disposition=attached_pic,default:stream_side_data=rotation"
     )
-    out = run([require("ffprobe"), "-v", "error", "-show_entries", entries, "-of", "json", str(path.resolve())]).stdout
+    out = run([tool, "-v", "error", "-show_entries", entries, "-of", "json", str(path.resolve())]).stdout
     data = json.loads(out)
     streams = data.get("streams", [])
     videos = [s for s in streams if s.get("codec_type") == "video"]

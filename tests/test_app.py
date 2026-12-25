@@ -125,8 +125,28 @@ def test_a_program_that_cannot_start_says_why(monkeypatch, tmp_path):
         speech._faster_whisper(tmp_path / "a.wav", "small", "auto", print)
 
 
+@pytest.mark.parametrize(
+    ("said", "usable"),
+    [
+        (b"ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c)", False),
+        (b"ffprobe version n7.1 Copyright (c)", True),
+        (b"ffmpeg version N-117-g0123456789 Copyright (c)", True),
+        (None, False),
+    ],
+)
+def test_an_ffmpeg_that_is_too_old_is_left_alone(monkeypatch, said, usable):
+    def run(cmd, **k):
+        if said is None:
+            raise OSError("Library not loaded")
+        return media.subprocess.CompletedProcess(cmd, 0, said, b"")
+
+    monkeypatch.setattr(media.subprocess, "run", run)
+    assert media._usable.__wrapped__("/usr/bin/ffmpeg") is usable
+
+
 def test_the_windows_app_brings_its_own_tools(monkeypatch):
     monkeypatch.setattr(media.shutil, "which", lambda name, path=None: None if path else f"/system/{name}")
+    monkeypatch.setattr(media, "_usable", lambda path: True)
     assert media.find_ffmpeg() == "/system/ffmpeg"
     assert media.downloader() == ["/system/yt-dlp"]
     monkeypatch.setenv(media.APP_ENV, "1")

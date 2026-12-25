@@ -45,6 +45,20 @@ def engine(model: str = "") -> str:
     return "faster-whisper" if importlib.util.find_spec("faster_whisper") else ""
 
 
+def ready(model: str = "") -> bool:
+    """Whether the speech model is already on this computer, so listening starts without a download."""
+    model = _model(model) or DEFAULT_MODEL
+    if _is_file(model) or os.path.isdir(model):
+        return os.path.exists(model)
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        repo = model if "/" in model else f"Systran/faster-whisper-{model}"
+        return isinstance(try_to_load_from_cache(repo, "model.bin"), str)
+    except Exception:  # an unknown name or another version of that package: say no, and nothing is lost
+        return False
+
+
 def _width(text: str) -> int:
     """Rough width: a CJK character takes the room of two Latin ones."""
     return len(text) + len(CJK.findall(text))

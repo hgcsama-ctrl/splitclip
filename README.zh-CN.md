@@ -11,9 +11,9 @@
 
 <img src="docs/assets/demo.gif" width="270" alt="竖屏短片：上面是主播镜头，中间是中英双语字幕，下面是屏幕画面">
 
-挑片段、改字幕、选平台、导出。视频不离开你的电脑，不用注册，没有水印，也不需要 API key。
+选片段、改字幕、选画面、做成视频，一共四步。视频不离开你的电脑，不用注册，没有水印，也不需要 API key。
 
-<img src="docs/assets/editor.zh-CN.png" width="820" alt="编辑器：左边是视频和时间轴，右边是双语字幕和平台选择">
+<img src="docs/assets/editor.zh-CN.png" width="820" alt="编辑器：分四步，左边随时能看到成片的样子，右边一次只做一件事">
 
 ## 从这里开始
 
@@ -52,7 +52,7 @@
 | 提示找不到 `uvx` | 新开一个终端窗口，旧窗口还不认识刚装好的 uv。 |
 | 浏览器没有打开 | 把终端里 splitclip is open at 后面的地址复制到浏览器。 |
 | 语音模型下载失败 | 多半是打不开 huggingface.co。在同一个终端里设置镜像，再重新启动 splitclip。macOS、Linux：`export HF_ENDPOINT=https://hf-mirror.com`；PowerShell：`$env:HF_ENDPOINT = "https://hf-mirror.com"`。这是第三方镜像，也可以换成你信任的其他地址。 |
-| 字幕错得很多 | 把视频语言从「自动识别语言」改成具体的语言。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。 |
+| 字幕错得很多 | 在第 2 步「改字幕」里点「更多」，把「自动识别」改成具体的语言，再点「重新听写」。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。 |
 | 提示 No Chinese-capable font found | 安装 Noto Sans CJK，或者把 `SPLITCLIP_FONT` 设成一个字体文件。 |
 | 其他问题 | 运行 `uvx --python 3.12 "splitclip[all]" doctor`，把输出贴到 [issue](https://github.com/hgcsama-ctrl/splitclip/issues/new/choose) 里，中文就行。 |
 

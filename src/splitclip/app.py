@@ -19,7 +19,7 @@ import threading
 import time
 import traceback
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from itertools import zip_longest
@@ -27,18 +27,21 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, demo, speech, srt
+from . import __version__, demo, fonts, speech, srt
 from .audit import audit, doctor
 from .errors import Cancelled, Conflict, SplitclipError
 from .formats import PLATFORMS, SIZES, resolve
 from .ingest import download, name_of, safe_id
-from .media import cancel_with, check_cancelled, ffmpeg, probe, upright
+from .media import cancel_with, check_cancelled, ffmpeg, grab_frame, probe, upright
 from .render import render
-from .spec import DEFAULT_MAX_DURATION, parse_spec
+from .spec import DEFAULT_MAX_DURATION, Spec, parse_spec
 
 HOME_ENV = "SPLITCLIP_HOME"
 KEY_HEADER = "X-Splitclip-Key"
-EDITABLE = ("cues", "segments", "layout", "cam_crop", "scr_crop", "formats", "swap", "cover_at", "language")
+EDITABLE = (
+    "cues", "segments", "layout", "cam_crop", "scr_crop", "formats", "swap", "single", "size",
+    "picked", "numbered", "language",
+)  # fmt: skip
 MAX_JSON = 20_000_000
 DEMO = "Sample / 示例"
 CHUNK = 1 << 20
@@ -55,6 +58,7 @@ def _said(cue: dict[str, Any]) -> bool:
 def build_spec(project: dict[str, Any]) -> dict[str, Any]:
     """Turn an editor project into a clip spec."""
     layout, shots, total = project.get("layout", "fit"), [], 0.0
+    cover, chosen = project.get("cover_at"), project.get("cover_from")
     for segment in project["segments"]:
         start, end = float(segment["start"]), float(segment["end"])
         subs: list[dict[str, Any]] = []
@@ -67,11 +71,15 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
             text, translation = str(cue.get("text", "")).strip(), str(cue.get("translation", "")).strip()
             if project.get("swap") and translation:
                 text, translation = translation, text
+            if project.get("single"):
+                translation = ""
             if b - a < 0.05 or not (text or translation):
                 continue
             # A cut through the edge of a line would only flash it.
             if b - a < 0.3 and b - a < (cue["end"] - cue["start"]) / 2:
                 continue
+            if not subs and a < 0.3:  # words in the very first picture, not a blink after it
+                a = 0.0
             sub = {"start": round(a, 3), "end": round(b, 3), "text": text or translation}
             if text and translation:
                 sub["translation"] = translation
@@ -82,13 +90,46 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
         if layout == "split":
             shot |= {"cam_crop": project.get("cam_crop"), "scr_crop": project.get("scr_crop")}
         shots.append(shot)
+        if chosen is not None and start <= chosen < end:  # the picture somebody chose is still in the clip
+            cover, chosen = round(total + chosen - start, 3), None
         total += end - start
     spec: dict[str, Any] = {"id": project["id"], "src": project["video"], "layout": layout, "shots": shots}
-    if project.get("cover_at") is not None:
-        spec["cover_at"] = project["cover_at"]
+    if project.get("size"):
+        spec["subtitle_size"] = project["size"]
+    if cover is not None and cover < total:  # the clip may be shorter by now
+        # A shot is cut to whole frames, so the last picture comes a little before the sum of the lengths.
+        spec["cover_at"] = round(max(0.0, min(cover, total - 0.1 - 0.04 * len(shots))), 3)
     if total > DEFAULT_MAX_DURATION:  # the page already warns about long clips
         spec["max_duration"] = int(total) + 1
     return spec
+
+
+def _content(project: dict[str, Any]) -> list[Any]:
+    """All that decides what a finished file contains, to tell whether one is still up to date."""
+    spec = build_spec(project)
+    spec.pop("cover_at", None)
+    return [spec, sorted(resolve(f) for f in project["formats"])]
+
+
+def _fresh(project: dict[str, Any]) -> bool:
+    return "made" not in project or project["made"] == json.loads(json.dumps(_content(project)))
+
+
+def _check(project: dict[str, Any], base: dict[str, int] | None, by: str, fields: Iterable[str]) -> None:
+    """Stop when somebody other than page `by` has changed one of these fields since that page read them."""
+    revs, authors = project.get("revs", {}), project.get("by", {})
+    if base is not None and any(revs.get(k, 0) != base.get(k, 0) and not (by and authors.get(k) == by) for k in fields):
+        raise Conflict("This project was changed in another tab. Reload the page to see the newer version.")
+
+
+def _first_words(spec: Spec) -> float | None:
+    """A moment with the first subtitle on screen: a better cover than some frame in the middle."""
+    at = 0.0
+    for shot in spec.shots:
+        for sub in shot.subs:
+            return round(at + sub.start + min(1.0, (min(sub.end, shot.duration) - sub.start) / 2), 2)
+        at += shot.duration
+    return None
 
 
 def _default_boxes(width: int, height: int) -> dict[str, list[int]]:
@@ -126,17 +167,19 @@ class Studio:
 
     def update(
         self, pid: str, changes: dict[str, Any], allowed: tuple[str, ...] = EDITABLE,
-        base: dict[str, int] | None = None,
+        base: dict[str, int] | None = None, by: str = "",
     ) -> dict[str, Any]:  # fmt: skip
-        """Save some fields. `base` holds the revision of each field that the change was made on."""
+        """Save some fields. `base` holds the revision of each field that page `by` made the change on."""
         with self.lock:
             project = self.load(pid)
+            if project.get("outputs") and "made" not in project:  # from before splitclip kept track of this
+                project["made"] = json.loads(json.dumps(_content(project)))
             changes = {k: v for k, v in changes.items() if k in allowed}
+            _check(project, base, by, changes)
             revs = project.setdefault("revs", {})
-            if base is not None and any(revs.get(k, 0) != base.get(k, 0) for k in changes):
-                raise Conflict("This project was changed in another tab. Reload the page to see the newer version.")
             project |= changes
             revs |= {k: revs.get(k, 0) + 1 for k in changes}
+            project["by"] = project.get("by", {}) | dict.fromkeys(changes, by)
             self.save(project)
         return project
 
@@ -177,6 +220,8 @@ class Studio:
             "layout": "fit",
             "formats": ["9:16"],
             "swap": False,
+            "size": "large",
+            "picked": False,
             "language": "auto",
             "outputs": [],
             **_default_boxes(info.width, info.height),
@@ -231,11 +276,11 @@ class Studio:
 
     # Background jobs
 
-    def start(self, key: str, work: Callable[[Callable[[str], None]], Any]) -> None:
+    def start(self, key: str, kind: str, work: Callable[[Callable[[str], None]], Any]) -> None:
         with self.lock:
             if self.jobs.get(key, {}).get("state") == "running":
                 raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
-            job = self.jobs[key] = {"state": "running", "message": "", "error": "", "result": None}
+            job = self.jobs[key] = {"kind": kind, "state": "running", "message": "", "error": "", "result": None}
             stop = self.stops[key] = threading.Event()
 
         def body() -> None:
@@ -276,7 +321,7 @@ class Studio:
                 return {"cues": rows, "saved": False}
             return {"cues": rows, "saved": True}
 
-        self.start(pid, work)
+        self.start(pid, "speech", work)
 
     def preview(self, pid: str) -> None:
         """Make a copy the browser can play, for formats it can't, such as MKV or ProRes."""
@@ -294,27 +339,47 @@ class Studio:
             temp.replace(folder / "preview.mp4")
             return "preview.mp4"
 
-        self.start(pid, work)
+        self.start(pid, "preview", work)
 
-    def export(self, pid: str) -> None:
+    def export(self, pid: str, base: dict[str, int] | None = None, by: str = "") -> None:
         project, folder = self.load(pid), self.folder(pid)
+        _check(project, base, by, (k for k in EDITABLE if k not in ("numbered", "language")))
         ratios = list(dict.fromkeys(resolve(f) for f in project["formats"]))
         if not ratios:
             raise SplitclipError("Choose at least one platform")
         data = build_spec(project)
         spec = parse_spec(data, folder)
+        if spec.cover_at is None and (cover := _first_words(spec)) is not None:
+            data["cover_at"] = cover
+            spec = parse_spec(data, folder)
         (folder / "spec.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
         def work(log: Callable[[str], None]) -> list[dict[str, Any]]:
-            outputs = []
+            # Finished files change places with the old ones all at once, so that a stopped job leaves no mixture.
+            new, out, outputs = folder / "out.new", folder / "out", []
+            shutil.rmtree(new, ignore_errors=True)
+            try:
+                make(log, new, outputs)
+                out.mkdir(exist_ok=True)
+                for file in new.iterdir():
+                    file.replace(out / file.name)
+            finally:
+                shutil.rmtree(new, ignore_errors=True)
+            changes = {"outputs": outputs, "made": _content(project), "takes": project.get("takes", 0) + 1}
+            self.update(pid, changes, tuple(changes))
+            return outputs
+
+        def make(log: Callable[[str], None], out: Path, outputs: list[dict[str, Any]]) -> None:
             for i, ratio in enumerate(ratios, 1):
                 prefix = f"{ratio} ({i}/{len(ratios)}) " if len(ratios) > 1 else ""
                 name = f"{pid}-{ratio.replace(':', 'x')}"
-                done = render(spec, folder / "out", lambda m, p=prefix: log(p + m), ratio, name)
+                done = render(spec, out, lambda m, p=prefix: log(p + m), ratio, name)
                 log(prefix + "checking the result")
                 problems = audit(done.video).problems
                 if not any(shot.subs for shot in spec.shots):  # a clip without words is a choice
                     problems.remove("subtitle file has no cues")
+                if not project["has_audio"]:  # nor can a silent video be too quiet
+                    problems = [p for p in problems if not p.startswith(("loudness", "silence"))]
                 outputs.append(
                     {
                         "ratio": ratio,
@@ -326,10 +391,20 @@ class Studio:
                         "words": any(shot.subs for shot in spec.shots),
                     }
                 )
-            self.update(pid, {"outputs": outputs}, ("outputs",))
-            return outputs
 
-        self.start(pid, work)
+        self.start(pid, "export", work)
+
+    def cover(self, pid: str, at: float) -> None:
+        """Use another moment of the finished clip as its cover, in every shape."""
+        folder, project = self.folder(pid) / "out", self.load(pid)
+        at = max(0.0, min([at, *(made["duration"] - 0.1 for made in project["outputs"])]))
+        for made in project["outputs"]:
+            grab_frame(folder / made["video"], at, folder / made["cover"])
+        for shot in build_spec(project)["shots"]:  # keep the moment of the video: the next clip may be another one
+            if at < shot["end"] - shot["start"]:
+                self.update(pid, {"cover_from": round(shot["start"] + at, 3)}, ("cover_from",))
+                break
+            at -= shot["end"] - shot["start"]
 
     def fetch(self, url: str) -> str:
         """Download a link in the background; the job result is the new project's id."""
@@ -347,7 +422,7 @@ class Studio:
                 shutil.rmtree(folder, ignore_errors=True)
                 raise
 
-        self.start(key, work)
+        self.start(key, "download", work)
         return key
 
     def reveal(self, pid: str) -> None:
@@ -459,14 +534,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json(
                 {
                     "version": __version__, "projects": studio.projects(), "tools": tools,
-                    "platforms": PLATFORMS, "sizes": SIZES, "home": str(studio.root),
+                    "platforms": PLATFORMS, "sizes": SIZES, "home": str(studio.root), "model": speech.ready(),
+                    "lacks": fonts.undrawable(),
                     "free": shutil.disk_usage(studio.root if studio.root.exists() else Path.home()).free,
                 }
             )  # fmt: skip
         elif path == "/api/ping":
             self._json({"ok": True})
         elif parts[:2] == ["api", "project"] and len(parts) == 3:
-            self._json(studio.load(parts[2]))
+            project = studio.load(parts[2])
+            self._json(project | {"fresh": _fresh(project)})
         elif parts[:2] == ["api", "job"] and len(parts) == 3:
             self._json(studio.jobs.get(parts[2]) or {"state": "idle"})
         elif parts[0] == "media" and len(parts) == 3 and parts[2] == "source":
@@ -496,10 +573,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True})
         elif parts[:2] == ["api", "project"] and len(parts) == 4:
             pid, action = parts[2], parts[3]
+            base, by = data["base"] if isinstance(data.get("base"), dict) else None, str(data.get("by", ""))
             if action == "save":
-                base = data.get("base")
-                saved = studio.update(pid, data, base=base if isinstance(base, dict) else None)
-                return self._json({"revs": saved["revs"]})
+                saved = studio.update(pid, data, base=base, by=by)
+                return self._json({"revs": saved["revs"], "fresh": _fresh(saved)})
             elif action == "delete":
                 studio.delete(pid)
             elif action == "transcribe":
@@ -507,9 +584,11 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "preview":
                 studio.preview(pid)
             elif action == "export":
-                studio.export(pid)
+                studio.export(pid, base, by)
             elif action == "reveal":
                 studio.reveal(pid)
+            elif action == "cover":
+                studio.cover(pid, float(data["at"]))
             elif action == "srt":
                 cues = [c for c in srt.parse(str(data["text"])) if c.lines]
                 if not cues:

@@ -23,6 +23,11 @@ def test_parse_accepts_bom_crlf_and_junk():
     assert srt.parse("") == []
 
 
+def test_webvtt_may_leave_out_the_hours():
+    text = "WEBVTT\n\n00:01.500 --> 00:03.000 align:start\nhi\n\n1:00:01.000 --> 1:00:02.000\nlate\n"
+    assert [(c.start, c.end) for c in srt.parse(text)] == [(1.5, 3.0), (3601.0, 3602.0)]
+
+
 def test_wrapped_lines_and_translations_are_told_apart():
     wrapped = srt.parse("1\n00:00:01,000 --> 00:00:02,000\n<i>one long</i>\n{\\an8}sentence\n")
     assert not srt.two_languages(wrapped) and srt.join(wrapped[0].lines) == "one long sentence"

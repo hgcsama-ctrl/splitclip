@@ -9,8 +9,8 @@ from splitclip.cli import build_parser, main
 from splitclip.errors import SplitclipError
 from splitclip.formats import SIZES
 from splitclip.media import MediaInfo, _probe_with_ffmpeg, probe, require
-from splitclip.render import Canvas, aspect_crop
-from splitclip.spec import Sub
+from splitclip.render import Canvas, aspect_crop, check_text
+from splitclip.spec import TEXT_SIZES, Sub, parse_spec
 
 
 @pytest.mark.parametrize("box", [(0, 734, 438, 346), (440, 60, 1200, 900), (100, 0, 200, 1000)])
@@ -44,6 +44,48 @@ def test_subtitles_never_touch_the_edges(length):
 def test_unreadably_long_subtitles_are_refused():
     with pytest.raises(SplitclipError, match="too long"):
         overlay.subtitle(Sub(0, 1, "字" * 200, "word " * 200), 1080, 180)
+
+
+@pytest.mark.ffmpeg
+def test_text_is_checked_against_the_panel_it_gets(tmp_path):
+    src, info = tmp_path / "wide.mp4", MediaInfo(1920, 1080, 60, True)
+    src.touch()
+    words = "Buddy we are making a real game out here and it is going to be so good. " * 5
+    shot = {"src": str(src), "start": 0, "end": 5, "layout": "fit"}
+    shot["subs"] = [{"start": 0, "end": 5, "text": words}]
+    for size, scale in TEXT_SIZES.items():
+        spec = {"id": "x", "subtitle_size": size, "shots": [shot]}
+        spec = parse_spec(spec)
+        try:
+            overlay.subtitle(spec.shots[0].subs[0], 1080, Canvas.of("9:16").fit(info, scale)[3].height, scale=scale)
+        except SplitclipError:
+            with pytest.raises(SplitclipError, match="too long"):
+                check_text(spec, "9:16", {src: info})
+        else:
+            check_text(spec, "9:16", {src: info})
+
+
+def test_big_letters_break_into_two_even_rows():
+    rows = overlay.halves("one two three four five six", 40)
+    assert rows == ["one two three", "four five six"]
+    assert "".join(overlay.halves("这句话，要分成两行才好看", 40)) == "这句话，要分成两行才好看"
+    assert overlay.halves("Supercalifragilistic", 40) == ["Supercalifragilistic"]
+
+
+def test_bigger_letters_still_fit_their_panel():
+    def height(text, scale, room=180):
+        box = overlay.subtitle(Sub(0, 1, text, "a translation"), 1080, room, scale=scale).getbbox()
+        return box[3] - box[1]
+
+    assert height("字幕", 1.0) < height("字幕", 1.3) < height("字幕", 1.6)
+    assert height("很长的一句字幕" * 8, 1.6) <= 180
+    source = MediaInfo(1920, 1080, 10.0, True)
+    for ratio in SIZES:
+        canvas = Canvas.of(ratio)
+        for scale in TEXT_SIZES.values():
+            w, h, top, panel, on_picture = canvas.fit(source, scale)
+            assert top >= 0 and panel.y + panel.height <= canvas.height
+            assert on_picture or panel.y >= top + h
 
 
 @pytest.mark.ffmpeg

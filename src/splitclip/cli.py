@@ -84,9 +84,7 @@ def _cut(args: argparse.Namespace) -> int:
 
 def _validate(args: argparse.Namespace) -> int:
     spec = load_spec(args.spec, args.base)
-    if not args.no_media:
-        check_sources(spec, probe)
-    check_text(spec, spec.format)
+    check_text(spec, spec.format, None if args.no_media else check_sources(spec, probe))
     summary = {"valid": True, "id": spec.id, "shots": len(spec.shots), "duration": round(spec.duration, 2)}
     _emit(summary, args.json, f"OK: {spec.id}, {len(spec.shots)} shots, {spec.duration:.2f}s")
     return 0

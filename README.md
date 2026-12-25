@@ -11,9 +11,9 @@ English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/REA
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/demo.gif" width="270" alt="A vertical clip: streamer camera on top, Chinese and English subtitles in the middle, the screen below">
 
-Pick the good part, fix the subtitles, choose a platform, export. Your video never leaves your computer, and there is no account, watermark or API key.
+Four steps: pick the part, fix the subtitles, choose the look, make the video. Your video never leaves your computer, and there is no account, watermark or API key.
 
-<img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/editor.png" width="820" alt="The editor: video and timeline on the left, bilingual subtitles and platform choices on the right">
+<img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/editor.png" width="820" alt="The editor: four steps, with the finished picture on the left and one thing to do on the right">
 
 ## Start here
 
@@ -52,7 +52,7 @@ The editor opens in your browser. Choose a video, or press **Try the sample** to
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
 | No page opens | Copy the address after "splitclip is open at" from the terminal into your browser. |
 | The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
-| Subtitles are full of mistakes | Set the spoken language instead of "Detect language". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. |
+| Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
 | Anything else | Run `uvx --python 3.12 "splitclip[all]" doctor` and [open an issue](https://github.com/hgcsama-ctrl/splitclip/issues/new/choose) with what it prints. |
 

@@ -43,29 +43,49 @@ def fit(text: str, width: int, size: int, smallest: int, face: fonts.Face | None
     return smallest, wrap(text, smallest, width, face)
 
 
-def subtitle(sub: Sub, width: int, height: int, outline: bool = False) -> Image.Image:
+def halves(text: str, size: int, face: fonts.Face | None = None) -> list[str]:
+    """Break a line in two rows that are as even as possible."""
+    font, tokens = fonts.load(size, face), _TOKENS.findall(text)
+    cuts = [i for i in range(1, len(tokens)) if tokens[i][0] not in _NO_LINE_START]
+    rows = [("".join(tokens[:i]).rstrip(), "".join(tokens[i:]).strip()) for i in cuts]
+    return list(min(rows, key=lambda r: max(map(font.getlength, r)), default=(text,)))
+
+
+def subtitle(sub: Sub, width: int, height: int, outline: bool = False, scale: float = 1.0) -> Image.Image:
     """A subtitle block, centred in a transparent width x height image.
 
     `outline` adds a dark edge, for text that sits on the picture instead of a black bar.
+    `scale` makes the letters bigger, as long as the whole subtitle still fits.
     """
     prefix = speaker_prefix(sub.speaker, sub.text)
     main, face = fonts.pick(prefix + sub.text)
     if not main.startswith(prefix):
         prefix = ""
     second, second_face = fonts.pick(sub.translation) if sub.translation else ("", None)
+    if second and second_face and not main:  # nothing but emoji, which can't be drawn
+        main, face, second = second, second_face, ""
     inner = width - 2 * MARGIN
-    biggest = 50
+    biggest, second_size, second_least, big = 50, 32, 24, False
+    if scale > 1:  # two even rows of big letters read better than one row of small ones
+        biggest, second_size, second_least, big = (round(n * scale) for n in (50, 32, 24, 1))
     while True:
-        size, lines = fit(main, inner, biggest, min(biggest, 36), face)
+        if big and biggest < 40:  # too much text for that
+            biggest, second_size, second_least, big = 50, 32, 24, False
+        if big:
+            size, lines = biggest, [main]
+            if fonts.load(size, face).getlength(main) > inner:
+                lines = halves(main, size, face)
+        else:
+            size, lines = fit(main, inner, biggest, min(biggest, 36), face)
         small, small_lines = (0, [])
         if second:
-            small, small_lines = fit(second, inner, min(32, biggest), min(24, biggest), second_face)
+            small, small_lines = fit(second, inner, min(second_size, biggest), min(second_least, biggest), second_face)
         lead, small_lead = round(size * 1.25), round(small * 1.35)
         gap = 8 if small_lines else 0
         total = lead * len(lines) + gap + small_lead * len(small_lines)
-        if total <= height - 4:
+        if total <= height - 4 and (not big or all(fonts.load(size, face).getlength(x) <= inner for x in lines)):
             break
-        biggest -= 4
+        biggest -= 2 if big else 4
         if biggest < SMALLEST:
             raise SplitclipError(f"Subtitle is too long to read on screen, split it up: {sub.text[:40]!r}...")
 

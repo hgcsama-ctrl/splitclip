@@ -332,11 +332,11 @@ lang=store.get('lang')||(navigator.language.startsWith('zh')?'zh':'en')
 const t=k=>T[lang][k]??k
 /* The server has gone. How it was started decides how to start it again. */
 function gone(){
-  const app=store.get('app'),cmd=!app&&store.get('again')
+  const app=store.get('app'),cmd=!app&&store.get('again');away=true
   if(cmd){missing=true;notice(t('lostcmd'),cmd,el('button',{className:'small',textContent:t('copycmd'),async onclick(){if(await copyText(cmd))toast('✓ '+cmd)}}))}
   return t(app?'lostapp':'lost')
 }
-let missing=false
+let missing=false,away=false // `away`: the last request found no server
 const video=$('video')
 const fmt=s=>{s=Math.round(Math.max(0,s)*10)/10;const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')}
 const brief=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')}
@@ -383,7 +383,7 @@ async function api(path,body){
   let res
   try{res=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-Splitclip-Key':key},body:body===undefined?undefined:JSON.stringify(body)})}
   catch{throw Object.assign(Error(gone()),{lost:true})}
-  const data=await res.json()
+  away=false;const data=await res.json()
   if(!res.ok)throw Object.assign(Error(wrong(data.error)||res.statusText),{conflict:res.status===409,gone:/^No project called/.test(data.error)})
   return data
 }
@@ -465,7 +465,7 @@ addEventListener('beforeunload',e=>{
   const left=new Set([...dirty,...sending])
   if(!P||!left.size)return
   const body=JSON.stringify({by:ME,base:P.revs||{},seen,...Object.fromEntries([...left].map(f=>[f,P[f]]))})
-  if(!missing&&new Blob([body]).size<60000)fetch(`/api/project/${P.id}/save`,{method:'POST',keepalive:true,headers:{'X-Splitclip-Key':key},body})
+  if(!away&&new Blob([body]).size<60000)fetch(`/api/project/${P.id}/save`,{method:'POST',keepalive:true,headers:{'X-Splitclip-Key':key},body})
   else e.preventDefault()
 })
 /* Undo: every change is one step. Call remember() just before making it. */
@@ -624,13 +624,23 @@ function draw(){
     $('find').hidden=P.cues.length<15;drawScript()
   }
   if(step===2){
-    starters()
-    $('cuetools').hidden=!said;$('againbox').hidden=!said||listening||!canListen();$('againbox').firstElementChild.replaceChildren(...(said?[spoken()]:[]));if(!said)$('cuemore').open=true
-    document.querySelector('.panel[data-on="2"] h2').textContent=t(said||listening?'s2':'s2none');drawTranslate();drawCues()
+    drawTools();if(!said)$('cuemore').open=true
+    document.querySelector('.panel[data-on="2"] h2').textContent=t(said||listening?'s2':'s2none');drawCues()
   }
   if(step===3){drawFormats();drawLayout();drawLooks()}
   if(step===4)drawFinish()
   drawViews();drawSegments();summary();tick()
+}
+/* Show lines that came by themselves, and leave alone what somebody is reading, typing or moving. */
+function refresh(rows=[]){
+  const list=step===1?$('script'):$('cues'),chosen=picked!==null&&$('script').children[picked]?.cue
+  if(step===4&&rows.length&&!rows.some(held))return summary()
+  if(step===4||P.cues.length===rows.length||step===1&&list.children.length+rows.length!==P.cues.length)return steady(draw)
+  if(step===1){
+    $('meanwhile').hidden=!listening;$('find').hidden=P.cues.length<15;starters();if(rows.length)squeezeIn(rows);if(chosen)picked=P.cues.indexOf(chosen)
+  }
+  if(step===2){drawTools();fillIn()}
+  summary();tick()
 }
 function summary(){
   if(!P)return
@@ -655,35 +665,31 @@ let seen={},run=null // how many lines of each run this page has: a save tells t
 const inOrder=(a,b)=>a.start-b.start
 function arrived(j){
   const rows=j.rows||[],have=seen[j.run]||0;if(have>1e8||!rows.length&&JSON.stringify(j.heard)===JSON.stringify(P.heard))return
-  const p=P,first=!P.cues.length,chosen=P.cues[picked],fresh=untouched(),h=FIELDS.indexOf('heard')
+  const first=!P.cues.length,fresh=untouched(),h=FIELDS.indexOf('heard')
   seen[j.run]=have+rows.length;P.heard=j.heard;P.cues.push(...rows);P.cues.sort(inOrder);number();memo.clear()
   for(const x of[...past,...future])if(!x.closed){x.was[0]=JSON.stringify([...JSON.parse(x.was[0]),...rows].sort(inOrder));x.was[h]=JSON.stringify(P.heard)} // going back must not take them away
-  const [a,b]=P.heard[0]||[1,0];if(fresh&&!a&&b>Math.min(31,P.duration-1)&&P.segments[0].end!==preset()){P.segments=[{start:0,end:preset()}];touch('segments');if(!$('segs').contains(document.activeElement))drawSegments()} // end the first guess after a whole sentence
+  const [a,b]=P.heard[0]||[1,0];if(fresh&&!dragging&&!a&&b>Math.min(31,P.duration-1)&&P.segments[0].end!==preset()){P.segments=[{start:0,end:preset()}];touch('segments');if(!$('segs').contains(document.activeElement))drawSegments()} // end the first guess after a whole sentence
   if(!rows.length)return
   if(first)$('cuemore').open=false
-  if(step===1&&!first&&!holding){squeezeIn([...rows].sort(inOrder));if(chosen)picked=P.cues.indexOf(chosen);starters();$('find').hidden=P.cues.length<15}
-  else if(step===2&&!first&&!everything&&!rows.some(held))outside() // nobody sees the new ones
-  else if(step===2&&!first&&!everything&&P.segments.length===1&&!P.cues.slice(P.cues.indexOf(rows[0])).some(c=>held(c)&&!rows.includes(c))){$('cues').append(...rows.filter(held).map(c=>cueRow(c,0,Math.max(0,c.start-P.segments[0].start))));$('noclip').hidden=true;$('cues').hidden=false;outside()}
-  else if(step===2&&!first&&document.activeElement?.matches('#cues textarea'))$('cues').addEventListener('focusout',()=>setTimeout(()=>P===p&&step===2&&draw()),{once:true}) // not under somebody's hands
-  else steady(draw)
+  refresh(rows.sort(inOrder))
 }
-/* New lines take their places in step 1, and those that somebody is reading stay where they are. */
-function squeezeIn(rows){
-  const list=$('script'),off=r=>r.getBoundingClientRect().top-list.getBoundingClientRect().top,row=[...list.children].find(r=>r.getClientRects().length&&off(r)+r.offsetHeight>1),was=row&&off(row)
-  for(const c of rows)list.insertBefore(sline(c),list.children[P.cues.indexOf(c)]||null)
-  search();paintScript();const hold=()=>{if(row?.getClientRects().length)list.scrollTop+=off(row)-was}
+/* Put rows into a list while the one at its top stays under the eyes of whoever is reading. */
+function still(list,add){
+  const off=r=>r.getBoundingClientRect().top-list.getBoundingClientRect().top,row=[...list.children].find(r=>r.getClientRects().length&&off(r)+r.offsetHeight>1),was=row&&off(row)
+  add();const hold=()=>{if(row?.getClientRects().length)list.scrollTop+=off(row)-was}
   hold();requestAnimationFrame(()=>requestAnimationFrame(hold)) // the browser only guesses the height of rows that it has not drawn
 }
+function squeezeIn(rows){const list=$('script');still(list,()=>{for(const c of rows)list.insertBefore(sline(c),list.children[P.cues.indexOf(c)]||null);search();paintScript()})}
 /* Lines that still come belong to something that was taken back. */
 function forget(){if(!run)return;seen[run]=1e9;if(listening)api(`/api/job/${encodeURIComponent(P.id)}/cancel`,{}).catch(()=>{})}
 async function follow(p,id,again){
   run=id
   try{
     const n=await wait(p.id,'speechstatus',()=>P===p,id);if(P!==p)return
-    S.model=true;listening=false;draw()
+    S.model=true;listening=false;refresh()
     const low=step===1&&p.cues.length&&$('pickhead').getBoundingClientRect().top>innerHeight*.8
     toast(n?t('heard')(n):t('nothingsaid'),again,low?['showlines',()=>$('pickhead').scrollIntoView({block:'center',behavior:'smooth'})]:null)
-  }catch(e){if(P===p){unheardOf(e,again);draw()}}
+  }catch(e){if(P===p){unheardOf(e,again);refresh()}}
 }
 /* Listening ended before its time. */
 function unheardOf(e,again){
@@ -850,11 +856,15 @@ function here(key){
   const near=key==='end'?all.filter(i=>S[i].start<now).sort((a,b)=>S[b].start-S[a].start):all.filter(i=>S[i].end>now).sort((a,b)=>S[a].end-S[b].end)
   return near[0]??active
 }
-/* Parts that touch, because the boxes change there, look like one: what lies outside the new end goes with it. */
+/* Parts that touch, because the boxes change there, look like one, so they are cut like one. */
 function trimHere(key){
-  const S=P.segments,i=here(key),end=key==='end';let n=0;remember(key)
-  while(end?S[i+n].end===S[i+n+1]?.start:S[i-n].start===S[i-n-1]?.end)n++
-  S.splice(end?i+1:i-n,n);move(end?i:i-n,key,video.currentTime,true)
+  const S=P.segments,now=video.currentTime,end=key==='end',i=here(key);let a=i,b=i;remember(key)
+  while(S[a-1]?.end===S[a].start)a--
+  while(S[b].end===S[b+1]?.start)b++
+  if(end?now<=S[a].start+.2:now>=S[b].end-.2){S.splice(a,b-a+1,{...S[end?a:b],start:S[a].start,end:S[b].end});return move(a,key,now,true)} // outside: a new part takes the place of all of them
+  // What lies beyond the new end goes. Next to a place where they touch, that is the new end.
+  const k=end?S.findLastIndex((s,j)=>j<=b&&j>=a&&now>s.start+.2):S.findIndex((s,j)=>j>=a&&j<=b&&now<s.end-.2),at=end?k<b&&now>S[k].end?S[k].end:now:k>a&&now<S[k].start?S[k].start:now
+  end?S.splice(k+1,b-k):S.splice(a,k-a);move(end?k:a,key,at,true)
 }
 $('setin').onclick=()=>trimHere('start')
 $('setout').onclick=()=>{video.pause();trimHere('end')}
@@ -1095,11 +1105,14 @@ function corner(at){
 /* Step 1 on the right: pick by reading */
 const canListen=()=>S.tools.speech.ok&&P.has_audio
 /* The stretches of these parts that nobody has listened to yet, as app.py sees them. */
-function unheard(parts=[{start:0,end:P.duration}]){
+const unheard=parts=>gaps(parts).filter(([a,b])=>b-a>=1)
+function gaps(parts=[{start:0,end:P.duration}]){
   let left=parts.map(s=>[s.start,s.end])
   for(const [c,d] of P.heard||(P.cues.length?[[0,P.duration]]:[]))left=left.flatMap(([a,b])=>[[a,Math.min(b,c)],[Math.max(a,d),b]].filter(([a,b])=>b>a))
-  return left.filter(([a,b])=>b-a>=1)
+  return left
 }
+/* Whether these parts may still get lines while it listens. The last one can begin just before a part ends. */
+const awaited=parts=>gaps().some(([a,b])=>(b-a>=1||b>=P.duration)&&parts.some(s=>overlap({start:a,end:b},s)>=.3))
 const long=parts=>parts.reduce((all,[a,b])=>all+b-a,0)
 /* What listening to this many seconds takes, going by the last time. */
 const takes=s=>store.get('pace')?t('mins')(s*store.get('pace')):''
@@ -1218,13 +1231,18 @@ const written=k=>script(P.cues.filter(c=>c[k]?.trim()).slice(0,40).map(c=>c[k]).
 const translated=()=>P.cues.some(c=>c.translation?.trim())
 /* Subtitles that a reader of this page would probably not understand. */
 const foreign=()=>{const a=written('text');return a&&!translated()&&a!==(lang==='zh'?'zh':'latin')}
+function drawTools(){
+  const said=P.cues.length>0;starters()
+  $('cuetools').hidden=!said;$('againbox').hidden=!said||listening||!canListen();$('againbox').firstElementChild.replaceChildren(...(said?[spoken()]:[]));drawTranslate()
+}
 const untold=()=>translated()?P.cues.filter(c=>held(c)&&c.text.trim()&&!c.translation?.trim()).length:0
 function drawTranslate(){
   const n=untold(),button=(text,cls)=>el('button',{id:'translate',className:cls,textContent:text,onclick:()=>openAi('tr')}),fix=cls=>el('button',{id:'correct',className:cls,textContent:t(cls==='main'?'fixgo':'fixagain'),onclick:()=>openAi('fix')})
   const hero=(head,about,...kids)=>el('div',{className:'hero'},el('b',{textContent:t(head)}),el('p',{textContent:t(about)}),el('div',{className:'row'},...kids)),row=(...kids)=>el('div',{className:'row'},...kids)
-  $('trcard').replaceChildren(...(!P.cues.length?[]:translated()?[row(n?el('span',{className:'warn',textContent:t('trmissing')(n)}):null,button(t('tragain'),'small'),fix('small'))]:
+  const card=!P.cues.length?[]:translated()?[row(n?el('span',{className:'warn',textContent:t('trmissing')(n)}):null,button(t('tragain'),'small'),fix('small'))]:
     foreign()?[untouched()?hero('bothhead','bothabout',el('button',{className:'main',textContent:t('bothgo'),onclick:()=>openAi('find')}),button(t('trgo'),'link')):hero('trhead','trabout',button(t('trgo'),'main'),fix('link'))]:
-    P.cues.some(c=>c.was)?[row(fix('small'),button(t('trother'),'small'))]:[hero('fixhead','fixabout',fix('main'),button(t('trother'),'link'))]))
+    P.cues.some(c=>c.was)?[row(fix('small'),button(t('trother'),'small'))]:[hero('fixhead','fixabout',fix('main'),button(t('trother'),'link'))]
+  if(card.map(n=>n.textContent).join('')!==$('trcard').textContent)$('trcard').replaceChildren(...card) // not under a click
 }
 /* How the subtitles look: how big, and which language is the big one. Shown with a line of this video. */
 function drawLooks(){
@@ -1238,16 +1256,25 @@ function drawLooks(){
 let everything=false
 /* The lines that are not in the clip, and the button that shows them. */
 function outside(){const out=P.cues.filter(c=>!held(c));$('showall').hidden=!out.length;$('showall').textContent=everything?t('showclip'):t('showall')(out.length);return out}
-/* The lines in the order they play, with the time in the clip. The others come after them, if asked for. */
-function drawCues(focus){
-  nowRow=-1;const rows=[],seen=new Set()
-  const goesOn=(i,c)=>i&&P.segments[i-1].end===P.segments[i].start&&holds(P.segments[i-1],c)
-  P.segments.forEach((s,i)=>P.cues.forEach(c=>{if(holds(s,c)&&!goesOn(i,c)){rows.push([c,i,before(i)+Math.max(0,c.start-s.start)]);seen.add(c)}}))
+/* The lines in the order they play, with the time in the clip. The others come after a gap, if asked for. */
+function inPlay(){
+  const rows=[],goesOn=(i,c)=>i&&P.segments[i-1].end===P.segments[i].start&&holds(P.segments[i-1],c)
+  P.segments.forEach((s,i)=>P.cues.forEach(c=>{if(holds(s,c)&&!goesOn(i,c))rows.push([c,i,before(i)+Math.max(0,c.start-s.start)])}))
   const out=outside()
-  $('noclip').hidden=!P.cues.length||seen.size>0||everything
-  $('cues').replaceChildren(...rows.map(r=>cueRow(...r)),...(everything&&out.length?[el('p',{className:'apart dim',textContent:t('outside')}),...out.map(c=>cueRow(c,-1,c.start))]:[]))
-  $('cues').hidden=!P.cues.length||!rows.length&&!everything;emojis()
+  $('noclip').hidden=!P.cues.length||rows.length>0||everything
+  $('cues').hidden=!P.cues.length||!rows.length&&!everything
+  return everything&&out.length?[...rows,null,...out.map(c=>[c,-1,c.start])]:rows
+}
+const inList=r=>r?cueRow(...r):el('p',{className:'apart dim',textContent:t('outside')})
+function drawCues(focus){
+  nowRow=-1;$('cues').replaceChildren(...inPlay().map(inList));emojis()
   if(focus){const row=[...$('cues').children].find(r=>r.cue===focus);row?.querySelector('textarea').focus()}
+}
+/* Add the lines that are not in the list yet. The others are not touched, so typing and an open menu go on. */
+function fillIn(){
+  const list=$('cues');let next=list.firstElementChild
+  still(list,()=>{for(const r of inPlay()){if(next&&next.cue===r?.[0]&&next.nth===r?.[1])next=next.nextElementSibling;else list.insertBefore(inList(r),next)}})
+  if(next)steady(drawCues);emojis() // some are not in the clip any more
 }
 const emojis=()=>$('noemoji').hidden=!P.cues.some(c=>held(c)&&(hasEmoji(c.text)||hasEmoji(c.translation)))
 function cueRow(c,part,at){
@@ -1414,7 +1441,7 @@ function understand(text){
   if(Object.values(HEAD).some(h=>text.includes(h.slice(0,18))))return {error:t('isprompt')}
   const now=mode(),{cuts,sure,maybe,right,lost,title}=readAnswer(text),wanted=now!=='fix'&&!!$('target').value
   const from=now==='find'&&!cuts.length&&kept,fit=cuts.map(([a,b])=>({start:r2(a),end:r2(Math.min(b,P.duration))})).filter(c=>c.end-c.start>=.2)
-  const good=now!=='find'?[]:from?from.good:(/(?:方案|选项|备选|option|candidate|alternative)\s*[#(（]?[一二三123abc]\b|方案[一二三]/i.test(text)?fit.slice(0,1):fit).filter((c,i)=>!fit.slice(0,i).some(o=>Math.min(c.end,o.end)-Math.max(c.start,o.start)>.5*Math.min(c.end-c.start,o.end-o.start))),nocut=now==='find'&&(lost||cuts.length>fit.length)
+  const good=now!=='find'?[]:from?from.good:(/(?:方案|选项|备选|option|candidate|alternative)\s*[#(（]?(?:[一二三]|[123abc]\b)/i.test(text)?fit.slice(0,1):fit).filter((c,i)=>!fit.slice(0,i).some(o=>Math.min(c.end,o.end)-Math.max(c.start,o.start)>.5*Math.min(c.end-c.start,o.end-o.start))),nocut=now==='find'&&(lost||cuts.length>fit.length)
   const mine=c=>c.text.trim()&&(now==='tr'||now==='fix'&&!untouched()?held(c):!good.length||good.some(s=>holds(s,c)))
   let lines=now==='fix'?right:sure
   if(!lines.size){ // “1. …” may be an answer, or the reasons for a choice: then there are only a few of them
@@ -1425,13 +1452,15 @@ function understand(text){
   const last=Math.max(0,...lines.keys()),most=Math.max(0,...P.cues.map(c=>c.n)),of=list=>P.cues.filter(c=>list.has(c.n)).map(c=>[c,list.get(c.n)]);let hits=of(lines),fixes=[]
   if(last>most&&lines.size>1)return {error:t('wrongcount')(last,most)}
   if(now==='fix'){
-    if(!hits.length)return /没有?.{0,6}(?:要改|修改|改的|问题|错误|听错)|(?:不用|不需要?|无需)改|无需|都(?:是)?(?:对|正确|没问题)|nothing.{0,12}(?:correct|chang|fix)|no (?:corrections?|changes?|mistakes?|errors?)|all.{0,12}(?:correct|right|good|fine)/i.test(text)?{error:t('allright')}:{error:t('nofix')}
+    const chat=text.trim(),few=chat.length<(/[\u4e00-\u9fff]/.test(chat)?40:120)&&!/\d|[?？]|第.{1,3}[句行条]|其他|其余|另外|除了|以外|无法|不能|没法|抱歉|发给我|提供|粘贴|\b(?:others?|rest|except|apart|but|can(?:no|['’])?t|unable|sorry|paste|send|share|provide)\b/i.test(chat) // a sentence that only says so
+    if(!hits.length)return few&&/没有?.{0,6}(?:要改|修改|改的|问题|错误|听错)|(?:不用|不需要?|无需)改|无需|都(?:是)?(?:对|正确|没问题)|nothing.{0,12}(?:correct|chang|fix)|no (?:corrections?|changes?|mistakes?|errors?)|all.{0,12}(?:correct|right|good|fine)/i.test(text)?{error:t('allright')}:{error:t('nofix')}
     fixes=atHome(hits);hits=[];if(!fixes.length)return {error:t('allright')}
   }else fixes=atHome(of(right))
   // Numbers outside the part, or an unbroken row of them that has slid out at one end: the AI has counted by itself.
+  // If it had all lines to translate, a long row that stops early only lacks its end.
   const got=[...hits,...fixes].map(([c])=>c).sort(inOrder),part=P.cues.filter(mine),span=a=>`${a[0].n}–${a.at(-1).n}`
-  const slid=()=>{const [a,b]=[got[0].n,got.at(-1).n],[c,d]=[part[0].n,part.at(-1).n];return got.length>.8*(b-a+1)&&(a<c&&b<d||a>c&&b>d)}
-  if(got.length>1&&part.length&&(!got.some(mine)||slid())&&(good.length||now==='tr')){if(!good.length)return {error:t('offnumbers')(span(part),span(got)),off:span(part)};return {good,title,hits:[],fixes:[],off:span(part),said:t('offnumbers')(span(part),span(got))}}
+  const only=now==='tr'||from||sending4().length>=150,slid=()=>{if(!only&&Math.abs(got.length-part.length)>1)return false;const [a,b]=[got[0].n,got.at(-1).n],[c,d]=[part[0].n,part.at(-1).n];return got.length>.8*(b-a+1)&&(a<c&&b<d||a>c&&b>d)}
+  if(got.length>1&&part.length&&(!got.some(mine)||slid())&&(good.length||now==='tr')){if(!good.length)return {error:t('offnumbers')(span(part),span(got)),off:span(part)};return {good,title:title||from?.title||'',hits:[],fixes:[],off:span(part),said:t('offnumbers')(span(part),span(got))}}
   if(!got.length&&!good.length)return {error:t(nocut?'nocut':'nothing')}
   return {good,title:good.length?title||from?.title||'':'',hits,fixes,short:wanted&&!hits.length,nocut:now==='find'&&!good.length}
 }
@@ -1613,7 +1642,7 @@ async function make(){
   const p=P,once=k=>!okayed.has(k)&&okayed.add(k)
   if(listening&&hearing){ // the words are on their way: wait for those of the clip, unless told not to
     exporting=true;draw();say('exportstatus',t('waitwords'),false,true);const skip=new Promise(go=>$('exportstatus').append(el('button',{className:'small',textContent:t(p.cues.length?'nowait2':'nowait'),onclick:()=>go(true)})))
-    const enough=(async()=>{while(P===p&&listening&&unheard(p.segments).length)await rest(300)})()
+    const enough=(async()=>{while(P===p&&listening&&awaited(p.segments))await rest(300)})()
     if(await Promise.race([hearing,skip,enough])===true)okayed.add('subs')
     if(P!==p)return
     if(listening){quiet=true;await api(`/api/job/${encodeURIComponent(p.id)}/cancel`,{}).catch(()=>{});await hearing} // the rest of the video can be done later
@@ -1630,7 +1659,7 @@ async function make(){
   if(P===p&&exporting){exporting=false;step===4?draw():summary()}
 }
 // Tells the server that a page is still open, for --idle, and the page that the server is.
-setInterval(()=>fetch('/api/ping',{headers:{'X-Splitclip-Key':key}}).then(()=>{if(missing){missing=false;notice('')}},gone),15000)
+setInterval(()=>fetch('/api/ping',{headers:{'X-Splitclip-Key':key}}).then(()=>{away=false;if(missing){missing=false;notice('')}},gone),15000)
 words()
 const again=start0.get('key')?0:history.state?.step,first=start0.get('project')||(start0.get('key')?'':location.hash.slice(1))
 if(start0.get('key'))history.replaceState(null,'','/')

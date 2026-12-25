@@ -92,7 +92,7 @@ Each shot has its own layout and boxes. To change them in the middle of a senten
 | `speaker_col` | no | `[red, green, blue]` for the name. Default: light blue. |
 | `emphasis` | no | `normal` (white), `gold` or `red`. |
 
-Subtitles in one shot can't overlap. One that runs past the end of the shot is cut off there. Text too long to stay readable stops the render with an error.
+Subtitles in one shot can't overlap. One that runs past the end of the shot is cut off there. A word wider than the picture, such as a long scream or link, gets smaller first and then breaks between its letters. Text too long to stay readable stops the render with an error.
 
 ## Fonts
 

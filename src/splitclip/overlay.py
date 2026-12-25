@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import re
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from . import fonts
 from .errors import SplitclipError
@@ -27,13 +27,22 @@ _TOKENS = re.compile(
     rf"{_LETTER}*[0-9][\u4e00-\u9fff]\s*|{_LETTER}+\s*|[零〇一二两三四五六七八九十百千万亿]{{2,}}|\s+|.", re.S
 )
 _NO_LINE_START = set("，。！？、；：”’）》」』…,.!?;:)")
+_ACCENTED = re.compile(r".[\u0300-\u036f]*", re.S)
+
+
+def _parts(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
+    """What stays together in a row: words, but only letters of a word that is wider than the row, like NOOOO."""
+    words = _TOKENS.findall(text)
+    return [x for w in words for x in (_ACCENTED.findall(w) if font.getlength(w.rstrip()) > width else [w])]
 
 
 def wrap(text: str, size: int, width: int, face: fonts.Face | None = None) -> list[str]:
     font = fonts.load(size, face)
     lines, line = [], ""
-    for token in _TOKENS.findall(text):
-        if line and token[0] not in _NO_LINE_START and font.getlength((line + token).rstrip()) > width:
+    for token in _parts(text, font, width):
+        # One or two marks may stick out at the end of a row, but not twenty of them.
+        room = width + 2 * size if token[0] in _NO_LINE_START else width
+        if line and font.getlength((line + token).rstrip()) > room:
             lines.append(line.rstrip())
             line = ""
         line += token
@@ -45,16 +54,22 @@ def fit(text: str, width: int, size: int, smallest: int, face: fonts.Face | None
     for s in range(size, smallest - 1, -1):
         if fonts.load(s, face).getlength(text) <= width:
             return s, [text]
-    rows = wrap(text, smallest, width, face)
-    return smallest, halves(text, smallest, width, face) if len(rows) == 2 else rows
+    font, rows = fonts.load(smallest, face), wrap(text, smallest, width, face)
+    if len(rows) == 2:
+        even = halves(text, smallest, width, face, _parts(text, font, width))
+        if max(map(font.getlength, even)) <= width + 2 * smallest:  # not so after a long row of marks
+            rows = even
+    return smallest, rows
 
 
-def halves(text: str, size: int, width: int, face: fonts.Face | None = None) -> list[str]:
+def halves(
+    text: str, size: int, width: int, face: fonts.Face | None = None, tokens: list[str] | None = None
+) -> list[str]:
     """Break a line in two rows: after a punctuation mark or as evenly as possible.
 
     The mark wins if both rows fit and the longer one is less than 1.5 times as wide as in the even version.
     """
-    font, tokens = fonts.load(size, face), _TOKENS.findall(text)
+    font, tokens = fonts.load(size, face), tokens or _TOKENS.findall(text)
     best, least = [text], math.inf
     for i in range(1, len(tokens)):
         if tokens[i][0] in _NO_LINE_START:

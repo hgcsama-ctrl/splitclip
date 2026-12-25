@@ -44,6 +44,36 @@ def test_subtitles_never_touch_the_edges(length):
     assert left > 0 and top > 0 and right < 1080 and bottom < 180
 
 
+LONG_WORDS = [
+    "N" + "O" * 42,
+    "ha" * 30,
+    "https://www.example.com/watch?v=dQw4w9WgXcQ&list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf",
+    "NOOOO" + "!" * 90,
+    "啊" * 20 + "！" * 20,
+    "My dog said w" + "o" * 50 + "f and left",
+]
+
+
+@pytest.mark.parametrize("word", LONG_WORDS)
+def test_a_word_wider_than_the_row_stays_inside_the_picture(word):
+    for width in (1080, 1920):
+        for scale in (1, 1.3, 1.6):
+            for sub in (Sub(0, 1, word, "short"), Sub(0, 1, "短", word), Sub(0, 1, word * 2, word, "AI")):
+                left, _, right, _ = overlay.subtitle(sub, width, 200, True, scale).getbbox()
+                assert left > 0 and right < width
+    assert overlay.tag(word, 1024).width <= 1080 - 28
+    size, rows = overlay.fit(word, 990, 50, 36)
+    assert (size, "".join(rows).replace(" ", "")) == (36, word.replace(" ", "")) and len(rows) > 1
+
+
+def test_a_long_word_shrinks_before_it_breaks():
+    size, rows = overlay.fit("N" + "O" * 25, 990, 50, 36)
+    assert 36 < size < 50 and len(rows) == 1
+    _, rows = overlay.fit("N" + "O" * 42, 990, 50, 36)
+    assert abs(len(rows[0]) - len(rows[1])) <= 1  # two even rows
+    assert all(row[0] != "\u0301" for row in overlay.wrap("e\u0301" * 60, 36, 300))  # an accent stays on its letter
+
+
 @pytest.mark.ffmpeg
 def test_unreadably_long_subtitles_are_refused():
     with pytest.raises(SplitclipError, match="too long"):

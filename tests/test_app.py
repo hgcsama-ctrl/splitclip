@@ -142,6 +142,7 @@ def test_a_program_that_cannot_start_says_why(monkeypatch, tmp_path):
     ("said", "usable"),
     [
         (b"ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c)", False),
+        (b"ffmpeg version 6.0 Copyright (c)", False),
         (b"ffprobe version n7.1 Copyright (c)", True),
         (b"ffmpeg version N-117-g0123456789 Copyright (c)", True),
         (None, False),

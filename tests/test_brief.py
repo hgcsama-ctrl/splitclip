@@ -301,17 +301,19 @@ def opened(tmp_path, monkeypatch, capsys, path):
 
 def test_the_editor_opens_the_clip_made_last_and_names_the_others(tmp_path, monkeypatch, capsys):
     folder = prepared(tmp_path, CUES)
-    for name, answer, shapes in (("", "CUT 1-2", ["1:1"]), ("打工", "CUT 2-4\n2|全部拉满", ["x", "9:16"])):
+    for name, answer, shapes in (("", "CUT 1-2", ["1:1"]), ("打工 人", "CUT 2-4\n2|全部拉满", ["x", "9:16"])):
         (tmp_path / "a.txt").write_text(answer, encoding="utf-8")
         args = ["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "out"), "--name", name]
         assert main([*args, *(x for shape in shapes for x in ("--for", shape))]) == 0
     os.utime(folder / "cut.json")  # somebody saved it again, but it was not made again
     project, _, said = opened(tmp_path, monkeypatch, capsys, folder)
     assert (project["segments"][0]["start"], project["formats"]) == (2.0, ["16:9", "9:16"])
-    assert project["name"].startswith("打工 (") and "This is 打工, the clip made last" in said
+    assert project["name"].startswith("打工-人 (") and "This is 打工-人, the clip made last" in said
     assert said.splitlines()[1:] == [f"  splitclip {folder / 'cut.json'}"]
     project, _, said = opened(tmp_path, monkeypatch, capsys, folder / "cut.json")
     assert (project["segments"][0]["start"], project["formats"], said) == (1.0, ["1:1"], "")
+    project, _, _ = opened(tmp_path, monkeypatch, capsys, folder / "打工 人.cut.json")  # the name as it was given
+    assert project["segments"][0]["start"] == 2.0
 
 
 def test_the_editor_opens_an_edited_clip_as_it_was_made(tmp_path, monkeypatch, capsys):

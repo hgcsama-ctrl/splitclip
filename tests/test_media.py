@@ -73,6 +73,19 @@ def test_the_first_seconds_of_a_recording_with_one_whole_picture(tmp_path):
         assert box_changes(shot, probe(video)) == []
 
 
+@pytest.mark.parametrize("kind", ["mp4", "mkv"])
+def test_a_video_that_was_trimmed_without_encoding_it_again(tmp_path, kind):
+    """Its sound begins at once, its picture seconds later. The clip has both, as in a player."""
+    whole, video, raw = tmp_path / "whole.mp4", tmp_path / f"trimmed.{kind}", tmp_path / "a.raw"
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=20", "-f", "lavfi", "-i", "sine=d=20", "-c:v", "libx264",
+           "-g", "50", "-c:a", "aac", whole)  # fmt: skip
+    ffmpeg("-i", whole, "-ss", "7", "-c", "copy", video)
+    done = clip(video, 0, 5, tmp_path / "out")
+    assert pixel(done.cover)[0] > 150
+    ffmpeg("-i", done.video, "-ac", "1", "-ar", "1000", "-f", "s16le", raw)
+    assert max(map(abs, array("h", raw.read_bytes())[500:1500])) > 1500
+
+
 def test_a_still_from_a_recording_that_is_hard_to_enter(tmp_path):
     """A whole picture only every eight seconds, and no index: a search ends after the last one."""
     video, still = tmp_path / "long.ts", tmp_path / "f.jpg"

@@ -284,7 +284,10 @@ def _loudness_filter(listing: Path) -> str:
     keys |= {"measured_thresh": "input_thresh", "offset": "target_offset"}
     if not all(math.isfinite(float(measured[k])) for k in keys.values()):
         return "anull"
-    return ":".join([LOUDNORM, *(f"{k}={measured[v]}" for k, v in keys.items())]) + ",aresample=48000"
+    return (
+        ":".join([LOUDNORM, *(f"{k}={measured[v]}" for k, v in keys.items())])
+        + ",aresample=48000,aformat=channel_layouts=stereo"
+    )
 
 
 def contact_sheet(video: Path, times: list[float], out: Path, tile: tuple[int, int]) -> None:

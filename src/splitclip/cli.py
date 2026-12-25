@@ -19,7 +19,7 @@ from .brief import CUT, brief, clips_in, clock, cut, describe, for_editor
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
-from .ingest import ingest, is_url
+from .ingest import file_name, ingest, is_url
 from .media import probe
 from .render import check_outputs, check_text, render, render_clean
 from .skill import install_skill, skill_text
@@ -131,6 +131,15 @@ def _render(args: argparse.Namespace) -> int:
 def _name(clip: Path) -> str:
     """The --name of a clip, from the name of its cut.json."""
     return clip.name.removesuffix(CUT).rstrip(".")
+
+
+def _found(text: str) -> str:
+    """The cut.json of a clip, also when its --name is typed with the spaces that became `-` in the name of the file."""
+    clip = Path(text)
+    if not text.endswith(f".{CUT}") or clip.exists() or not re.search(r"\w", _name(clip)):
+        return text
+    clip = clip.with_name(f"{file_name(_name(clip))}.{CUT}")
+    return str(clip) if clip.is_file() else text
 
 
 def _is_brief(path: str) -> bool:
@@ -314,7 +323,7 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
-    argv = sys.argv[1:] if argv is None else argv
+    argv = [_found(text) for text in (sys.argv[1:] if argv is None else argv)]
     # `splitclip`, `splitclip video.mp4` and `splitclip clips/talk` open the editor.
     if not argv or (argv[0] not in COMMANDS and (Path(argv[0]).is_file() or _is_brief(argv[0]))):
         argv = ["ui", *argv]

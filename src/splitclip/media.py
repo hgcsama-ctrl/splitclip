@@ -36,13 +36,13 @@ class MediaInfo:
 
 @lru_cache
 def _usable(path: str) -> bool:
-    """Whether a program of ffmpeg starts and is not older than 5: Ubuntu 22.04 has 4.4, which can't join the parts."""
+    """Whether a program of ffmpeg starts and is not older than 7: 4.4 can't join the parts, 6.0 loses bits of sound."""
     try:
         said = subprocess.run([path, "-version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
     except (OSError, subprocess.SubprocessError):
         return False
     version = re.match(rb"\w+ version n?(\d+)\.", said.stdout)  # builds from git have no such number
-    return not said.returncode and (not version or int(version[1]) >= 5)
+    return not said.returncode and (not version or int(version[1]) >= 7)
 
 
 def find_ffmpeg() -> str | None:

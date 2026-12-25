@@ -96,6 +96,7 @@ def check_cancelled() -> None:
 def _failed(proc: subprocess.CompletedProcess[str]) -> SplitclipError:
     tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
     name = proc.args[2] if proc.args[0] == sys.executable else Path(proc.args[0]).name
+    name = re.sub(r"^(ffmpeg|ffprobe)\b.*", r"\1", name)  # ours is called ffmpeg-win-x86_64-v9.0.2.exe
     return SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
 
 

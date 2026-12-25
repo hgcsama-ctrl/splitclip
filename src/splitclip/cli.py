@@ -8,6 +8,7 @@ import io
 import json
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any, NoReturn
@@ -30,6 +31,21 @@ COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "ingest", "validate", "rende
 
 def _log(message: str) -> None:
     print(message, file=sys.stderr)
+
+
+def _progress() -> Callable[[str], None]:
+    """`_log` for something long. An agent pays for every line it reads, so a file or pipe gets one for each 10%."""
+    last = ""
+
+    def log(message: str) -> None:
+        nonlocal last
+        if not sys.stderr.isatty():
+            message = re.sub(r"\d%$", "0%", message)
+        if message != last:
+            _log(message)
+        last = message
+
+    return log
 
 
 def _emit(result: Any, as_json: bool, text: str) -> None:
@@ -60,13 +76,13 @@ def _demo(args: argparse.Namespace) -> int:
 
 
 def _ingest(args: argparse.Namespace) -> int:
-    result = ingest(args.source, args.out, args.id, args.model, args.language, args.force, _log)
+    result = ingest(args.source, args.out, args.id, args.model, args.language, args.force, _progress())
     _emit(result, args.json, _files(result))
     return 0
 
 
 def _brief(args: argparse.Namespace) -> int:
-    result = brief(args.source, args.out, args.id, args.model, args.language, args.first, args.last, log=_log)
+    result = brief(args.source, args.out, args.id, args.model, args.language, args.first, args.last, log=_progress())
     _emit(result, args.json, str(result))
     return 0
 

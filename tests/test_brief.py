@@ -177,6 +177,23 @@ def test_each_video_keeps_its_own_folder(tmp_path, monkeypatch):
     assert brief(str(other), clips, "talk").folder.name == "talk-3" and len(heard) == 2
 
 
+def test_listening_prints_few_lines_for_an_agent(tmp_path, monkeypatch, capsys):
+    video = json.loads((prepared(tmp_path, CUES) / "spec.json").read_text())["src"]
+
+    def listen(path, model, language, log):
+        for n in range(400):
+            log(f"listening {n // 4}%")
+        return CUES
+
+    monkeypatch.setattr("splitclip.speech.engine", lambda model="": "fake")
+    monkeypatch.setattr("splitclip.speech.transcribe", listen)
+    assert main(["brief", video, "-o", str(tmp_path / "a")]) == 0
+    assert capsys.readouterr().err.splitlines() == [f"listening {n}%" for n in range(0, 100, 10)]
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True, raising=False)
+    assert main(["brief", video, "-o", str(tmp_path / "b")]) == 0
+    assert len(capsys.readouterr().err.splitlines()) == 100  # somebody is watching
+
+
 def test_a_bad_cut_changes_nothing(tmp_path, capsys):
     folder = prepared(tmp_path, CUES)
     before = {p.name: p.read_bytes() for p in folder.iterdir()}

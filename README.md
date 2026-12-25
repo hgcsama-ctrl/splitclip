@@ -57,7 +57,7 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
 | No page opens | Copy the address after "splitclip is open at" from the terminal, or the black window, into your browser. |
 | The speech model doesn't download | If huggingface.co is blocked for you, press “Try the mirror site” beside the error. It downloads from hf-mirror.com, which is run by somebody else. For another address, set the environment variable `HF_ENDPOINT` before you start splitclip. |
-| Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
+| Subtitles are full of mistakes | If only a few words are wrong, press "Correct them for me" in step 2 and let an AI correct them all at once. If whole sentences are wrong, open "More" in step 2, choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
 | You want to remove it from a Mac | Save your finished clips somewhere else and delete the `splitclip` folder in your home folder. Run `uv cache clean` to delete the program, and delete `~/.cache/huggingface`, the speech model. The last two also affect other tools that use uv or Hugging Face. |
 | Anything else | Press "Stuck?" at the top of the editor and send the text to the author. If the editor doesn't open, [tell us here](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml). |
@@ -151,6 +151,8 @@ splitclip validate clips/talk/spec.json
 splitclip render clips/talk/spec.json --for douyin --for bilibili
 splitclip audit out/talk-9x16.mp4
 ```
+
+If you ran `brief` on the video before, `clips/talk/spec.json` is already there: skip `ingest`.
 
 With `render --clean` you get the video without subtitles and one `.srt` for each language instead, to go on in another editor.
 

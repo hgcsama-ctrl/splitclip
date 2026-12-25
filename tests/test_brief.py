@@ -170,6 +170,7 @@ def test_each_video_keeps_its_own_folder(tmp_path, monkeypatch):
     first = brief(str(video), clips, "talk")
     assert first.folder.name == "talk-2"  # "talk" is a folder of unknown origin
     assert "2|2.0-4.0|Full send." in first.lines
+    assert main(["validate", str(first.folder / "spec.json")]) == 0  # as the README says: no `ingest` after `brief`
     assert brief(str(video), clips, "talk").folder == first.folder and len(heard) == 1
     other = tmp_path / "other" / video.name
     other.parent.mkdir()

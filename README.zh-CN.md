@@ -155,6 +155,8 @@ splitclip render clips/talk/spec.json --for douyin --for bilibili
 splitclip audit out/talk-9x16.mp4
 ```
 
+前面已经对这个视频用过 `brief` 的话，`clips/talk/spec.json` 就已经有了，跳过 `ingest` 这一步。
+
 加上 `render --clean`，会改为导出没有字幕的视频和每种语言一个 `.srt`，方便到别的软件里接着剪。
 
 两种走法都会在 `out/` 里生成视频、`.srt`、封面和预览图。剪切点都落在整帧上，拼多少段字幕都不会漂移。每个命令都支持 `--json`，用 `splitclip <命令> --help` 查看选项。

@@ -53,8 +53,10 @@ JOINING = re.compile(
 )
 # Whisper marks sounds that are not speech, such as [MUSIC] or (applause).
 NOISE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
-# Without a hint Whisper often writes Mandarin in traditional characters, unpunctuated.
+# Whisper goes on the way it began, so give it a good beginning. Without one it often writes no punctuation,
+# and Mandarin in traditional characters.
 HINTS = {
+    "en": "Hello, everyone. Are you ready? Yes, I am. So, let's begin!",
     "zh": "以下是普通话的句子，使用简体中文，并带有标点符号。",
     "zh-hant": "以下是普通話的句子，使用繁體中文，並帶有標點符號。",
 }
@@ -236,7 +238,7 @@ def _mandarin(text: str, language: str) -> str:
 
 def _tidy(cues: list[srt.Cue], language: str) -> list[srt.Cue]:
     """Leave out music and noise marks, and tidy up Mandarin."""
-    if language in HINTS:
+    if language.startswith("zh"):
         cues = [srt.Cue(c.start, c.end, tuple(_mandarin(line, language) for line in c.lines)) for c in cues]
     return [c for c in cues if "".join(c.lines) and not NOISE.fullmatch(" ".join(c.lines))]
 
@@ -417,6 +419,8 @@ def _listen(
                     on_cues(cues + lines[:-2], lines[-2].start)
                 told = time.monotonic()
             check_cancelled()  # only now, so that a stop keeps what was heard until then
+        if sum(w[2].strip()[-1:] in STOPS + COMMAS for w in words[-150:]) < len(words[-150:]) / 25:
+            before = []  # hardly any punctuation: begin again
         cues += _lines(words, samples, language, at)
         if on_cues:
             on_cues(list(cues), start + until)

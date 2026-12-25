@@ -36,8 +36,8 @@ def test_traditional_characters_stay_when_asked_for():
 
 @pytest.mark.parametrize(
     ("asked", "found", "spoken", "hint"),
-    [("auto", "zh (p = 0.98)", "zh", "zh"), ("auto", "en (p = 0.98)", "en", ""), ("auto", "zh (p = 0.01)", "auto", ""),
-     ("zh-hant", "", "zh", "zh-hant"), ("yue", "", "yue", "")],
+    [("auto", "zh (p = 0.98)", "zh", "zh"), ("auto", "en (p = 0.98)", "en", "en"),
+     ("auto", "zh (p = 0.01)", "auto", ""), ("zh-hant", "", "zh", "zh-hant"), ("yue", "", "yue", "")],
 )  # fmt: skip
 def test_whisper_cpp_gets_the_same_hint(monkeypatch, tmp_path, asked, found, spoken, hint):
     (tmp_path / "model.bin").touch()
@@ -168,6 +168,13 @@ def test_words_to_come_change_only_the_last_two_lines():
         for n in range(1, 40):
             some = speech._readable(speech.group_words(words[:n]))[:-2]
             assert some == lines[: len(some)]
+
+
+def test_a_piece_without_punctuation_is_no_example_for_the_next_one(long_sound, monkeypatch):
+    model = Model("en")
+    monkeypatch.setattr(speech, "COMMAS", "")
+    speech._listen(model, long_sound, "en", lambda _: None, 0.0, None)
+    assert [hint for *_, hint in model.heard] == [speech.HINTS["en"]] * 3
 
 
 def test_stopping_keeps_what_was_heard(long_sound):

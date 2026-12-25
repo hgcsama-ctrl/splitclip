@@ -7,7 +7,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type { EditorState } from './protocol'
 
 const WINDOWS = process.platform === 'win32'
-const PACKAGE = 'splitclip[all]>=0.5'
+const PACKAGE = 'splitclip[all]>=0.6'
 
 let child: ChildProcess | null = null
 let current: EditorState = { state: 'stopped' }

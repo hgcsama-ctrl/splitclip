@@ -111,6 +111,8 @@ codex plugin add splitclip@splitclip
 
 在放视频的文件夹里打开你的 Agent，直接说：「把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。」
 
+剪完想自己再改，用编辑器打开它做的片子就行：`uvx --python 3.12 "splitclip[all]" clips/talk`。
+
 **专门为省 token 设计。** 听写、剪辑、检查都在你的电脑上完成，Agent 只读一份精简文字稿和一两张图，再回答几行字。同一个任务（剪一条 25 秒的片子，出两种尺寸），改进前后对比：
 
 | 模型 | 0.2 版花费 | 0.3 版花费 | |
@@ -185,4 +187,4 @@ splitclip 免费开源，由一个人维护。如果它帮你省下了一晚上�
 
 ## 许可证
 
-[MIT](LICENSE)。Windows 版里还有 ffmpeg 等其他软件，各有各的许可证，见压缩包里的 `app/NOTICE.txt`。
+[MIT](LICENSE)。简繁对照表来自 [OpenCC](https://github.com/BYVoid/OpenCC)（Apache 2.0）。Windows 版里还有 ffmpeg 等其他软件，各有各的许可证，见压缩包里的 `app/NOTICE.txt`。

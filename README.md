@@ -108,6 +108,8 @@ Codex asks for permission the first time, because splitclip downloads about 600 
 
 Open your agent in the folder with the video, then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
 
+To change something yourself afterwards, open the result in the editor: `uvx --python 3.12 "splitclip[all]" clips/talk`.
+
 **It is made to use few tokens.** splitclip does the listening, cutting and checking on your computer. The agent reads a compact transcript and one or two pictures, then answers in a few lines. The same job, a 25 second clip in two shapes, before and after this was added:
 
 | Model | Cost with 0.2 | Cost with 0.3 | |
@@ -182,4 +184,4 @@ Also by the same maker: [xqcworld.com](https://xqcworld.com), an unofficial fan 
 
 ## License
 
-[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.
+[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). One table of Chinese characters comes from [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.

@@ -2,21 +2,52 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
-## 0.6.0 - unreleased
+## 0.6.0 - 2026-12-26
 
-- **No more waiting for a long video.** Subtitles appear line by line while splitclip listens, a stop keeps them, and you can go on later. If you mark a part first, it listens to just that part.
-- **A third way to place the picture: one part of it, shown large.** For one person in a wide picture, or one corner of the screen.
-- **The boxes can change during the clip.** Six small pictures in step 3 show how the clip looks from start to end. Click one that is wrong and press “Use other boxes from here on”.
+**Long videos**
+
+- **No more waiting.** Subtitles appear line by line while splitclip listens, a stop keeps them, and you can go on later. If you mark a part first, it listens to just that part.
+- The download of the speech model shows how far it is and can be stopped. If it fails, one button tries a mirror site.
+- A video of many hours no longer fills the memory of the computer.
+
+**Better subtitles**
+
+- **Chinese comes in simplified characters with proper punctuation**, also when the language is found automatically. Before, some videos came out in traditional characters or without commas. “Chinese, traditional” is a choice of its own.
+- Lines start with the voice, and no longer blink between two sentences.
+- Two rows break after a comma or another pause where they can, and never inside a number or a name. A long translation no longer leaves one word alone in the second row.
+- Letters are bigger in 16:9, so they can be read on a phone held upright.
 - **An AI can correct misheard words.** The lines it changed are marked, with the old words and a way back.
-- The message for an AI is a third shorter, so a video of up to about an hour fits into one message of the chats with a limit. A longer one is sent in parts.
+
+**A better picture**
+
+- **A third way to place the picture: one part of it, shown large.** For one person in a wide picture, or one corner of the screen.
+- **The boxes can change during the clip.** Six small pictures in step 3 show how the clip looks from start to end. Click one that is wrong and press “Use other boxes from here on”. The sound goes on without a gap.
+- **Making a video takes about half as long**, because the picture is encoded once instead of twice. It also looks slightly better, and files are about 10% larger.
+- Colours are right for more kinds of video, such as old ones in low resolution, some from phones and some screen recordings.
+- Sound stays exactly in step in clips with many cuts. Before, it could run about 14 ms early.
+
+**Working with an AI chat**
+
+- The message is a third shorter, so a video of up to about an hour fits into one message of the chats with a limit. A longer one is sent in parts.
 - The AI also suggests a title for your post. It waits beside the finished video, with a button to copy it.
 - When an AI numbers its translations wrongly, the editor says so instead of filling in the wrong lines, and has a message ready to send back.
 - The translation becomes the big line for every chosen part. Before, that failed for parts after the 40th subtitle.
-- The first download of the speech model shows how far it is and can be stopped. If it fails, one button tries a mirror site.
+
+**Working with an agent**
+
+- **`splitclip clips/<name>` opens a clip that an agent made in the editor**, with its subtitles, cuts and boxes.
+- Clips get large subtitles and a cover with the first words. Each part can have its own picture, and an agent can correct misheard words or show only one language.
+- The check picture shows every part and every highlighted line, and splitclip warns when a camera box suddenly holds something else.
+- Clip names keep Chinese and other letters, so two clips no longer replace each other.
+
+**When something goes wrong**
+
 - Starting splitclip a second time opens the editor that is already running. Two copies on one project no longer damage each other's videos.
 - When the program has stopped, the page shows the command that starts it again.
-- A full disk is explained in plain words, and no longer locks you into the project.
-- The time that is left counts down instead of up.
+- A full disk, too little memory, a damaged video and a link that can't be downloaded are explained in plain words, with what to do next.
+- A graphics card that can't be used no longer stops the subtitles.
+- An old ffmpeg on the computer, such as the one in Ubuntu 22.04, no longer breaks splitclip. It uses its own.
+- `splitclip doctor` really tries ffmpeg, and shows the version, the speech model and the free disk space.
 
 ## 0.5.0 - 2026-12-26
 

@@ -1,7 +1,7 @@
 {
   "name": "splitclip",
   "description": "Cut long videos into short clips with bilingual subtitles",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": { "name": "hgcsama-ctrl" },
   "homepage": "https://github.com/hgcsama-ctrl/splitclip",
   "license": "MIT"

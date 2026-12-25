@@ -56,9 +56,10 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
     (r"(?i)((?:[a-z]:)?[\\/]+(?:users|home)[\\/]+)[^\\/\s]+", r"\1…"),
 )
 EDITABLE = (
-    "cues", "segments", "layout", "cam_crop", "scr_crop", "formats", "swap", "single", "size",
+    "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
     "picked", "numbered", "language",
 )  # fmt: skip
+BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000
 DEMO = "Sample / 示例"
 CHUNK = 1 << 20
@@ -104,8 +105,10 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
                 sub["emphasis"] = cue["emphasis"]
             subs.append(sub)
         shot: dict[str, Any] = {"start": start, "end": end, "subs": subs}
-        if layout == "split":
-            shot |= {"cam_crop": project.get("cam_crop"), "scr_crop": project.get("scr_crop")}
+        look = segment.get("layout") or layout  # a part of the clip may have a layout and boxes of its own
+        if look != layout:
+            shot["layout"] = look
+        shot |= {box: segment.get(box) or project.get(box) for box in BOXES[look]}
         shots.append(shot)
         if chosen is not None and start <= chosen < end:  # the picture somebody chose is still in the clip
             cover, chosen = round(total + chosen - start, 3), None
@@ -150,11 +153,15 @@ def _first_words(spec: Spec) -> float | None:
 
 
 def _default_boxes(width: int, height: int) -> dict[str, list[int]]:
-    """A camera in the bottom left corner and the rest as the screen: a common stream layout."""
-    cam_w, cam_h = width // 4, height // 3
+    """A camera in the bottom left corner and the rest as the screen: a common stream layout.
+
+    And a square in the middle, for one person in a wide picture.
+    """
+    cam_w, cam_h, side = width // 4, height // 3, min(width, height)
     return {
         "cam_crop": [0, height - cam_h, cam_w, cam_h],
         "scr_crop": [cam_w, 0, width - cam_w, height],
+        "pic_crop": [(width - side) // 2, (height - side) // 2, side, side],
     }
 
 

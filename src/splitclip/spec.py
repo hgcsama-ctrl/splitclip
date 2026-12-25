@@ -19,7 +19,7 @@ from .formats import CHOICES, resolve
 from .media import MediaInfo
 
 FPS = 30
-LAYOUTS = ("split", "fit")
+LAYOUTS = ("split", "fit", "crop")
 EMPHASIS = ("normal", "gold", "red")
 TEXT_SIZES = {"normal": 1.0, "large": 1.3, "huge": 1.6}
 DEFAULT_MAX_DURATION = 90.0
@@ -28,7 +28,8 @@ Box = tuple[int, int, int, int]
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 _TOP_KEYS = {"$schema", "id", "src", "layout", "format", "subtitle_size", "cover_at", "max_duration", "shots"}
 _SHOT_KEYS = {
-    "sid", "src", "start", "end", "layout", "cam_crop", "scr_crop", "scr_still_at", "bw", "context_tag", "subs",
+    "sid", "src", "start", "end", "layout", "cam_crop", "scr_crop", "pic_crop", "scr_still_at", "bw", "context_tag",
+    "subs",
 }  # fmt: skip
 _SUB_KEYS = {"start", "end", "text", "translation", "zh", "en", "speaker", "speaker_col", "emphasis"}
 
@@ -59,6 +60,7 @@ class Shot:
     layout: str = "split"
     cam_crop: Box | None = None
     scr_crop: Box | None = None
+    pic_crop: Box | None = None  # the part of the picture that a "crop" shot shows
     scr_still_at: float | None = None
     bw: bool = False
     context_tag: str = ""
@@ -196,9 +198,11 @@ def _parse_shot(r: _Reader, raw: Any, index: int, top: dict[str, Any], base: Pat
         else:
             length = end - start
     layout = r.choice({"layout": top.get("layout", "split"), **raw}, "layout", LAYOUTS, "split", where)
-    cam = scr = None
+    cam = scr = pic = None
     if layout == "split":
         cam, scr = r.box(raw, "cam_crop", where), r.box(raw, "scr_crop", where)
+    elif layout == "crop":
+        pic = r.box(raw, "pic_crop", where)
     still = r.number(raw, "scr_still_at", where) if raw.get("scr_still_at") is not None else None
     bw = raw.get("bw", False)
     if not isinstance(bw, bool):
@@ -217,7 +221,7 @@ def _parse_shot(r: _Reader, raw: Any, index: int, top: dict[str, Any], base: Pat
         return None
     sid = r.text(raw, "sid", where) or f"{index + 1:02d}"
     tag = r.text(raw, "context_tag", where)
-    return Shot(sid, base / src, start, end, layout, cam, scr, still, bool(bw), tag, tuple(good))
+    return Shot(sid, base / src, start, end, layout, cam, scr, pic, still, bool(bw), tag, tuple(good))
 
 
 def parse_spec(data: Any, base: Path = Path()) -> Spec:
@@ -275,7 +279,7 @@ def check_sources(spec: Spec, probe: Callable[[Path], MediaInfo]) -> dict[Path, 
             problems.append(f"{where}: ends at {shot.end}s but {shot.src.name} is {info.duration:.2f}s long")
         if shot.scr_still_at is not None and shot.scr_still_at >= info.duration:
             problems.append(f"{where}: `scr_still_at` is past the end of {shot.src.name}")
-        for key, box in (("cam_crop", shot.cam_crop), ("scr_crop", shot.scr_crop)):
+        for key, box in (("cam_crop", shot.cam_crop), ("scr_crop", shot.scr_crop), ("pic_crop", shot.pic_crop)):
             if box and (box[0] + box[2] > info.width or box[1] + box[3] > info.height):
                 problems.append(
                     f"{where}: `{key}` {list(box)} does not fit in {shot.src.name} ({info.width}x{info.height})"

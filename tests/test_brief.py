@@ -349,6 +349,20 @@ def test_an_edited_clip_keeps_which_language_is_on_top(tmp_path):
         assert build_spec(project | fields)["shots"] == data["shots"]
 
 
+def test_the_editor_shows_as_much_of_the_screen_as_the_clip(tmp_path):
+    folder = prepared(tmp_path, CUES)
+    answer = "CUT 1-2\nCUT 2-3 CAM 0,600,400,400\nCUT 3-4 FIT\nCAM 0,680,470,400\nSCREEN 500,60,1370,960"
+    src = json.loads((folder / "spec.json").read_text())["src"]
+    data = build_spec(read_answer(answer, SPEC | {"src": src}, CUES))
+    (folder / "answer.txt").write_text(answer)
+    (folder / "cut.json").write_text(json.dumps(data))
+    for shapes, box in (("1:1 9:16", [500, 0, 1370, 1080]), ("16:9", [500, 60, 1370, 960])):
+        (folder / "shapes.txt").write_text(shapes)
+        _, fields, _ = for_editor(folder, folder / "cut.json")
+        shots = build_spec({"id": "talk", "video": src} | fields)["shots"]
+        assert [shot.get("scr_crop") for shot in shots] == [box, box, None]
+
+
 def test_a_line_shown_twice_with_different_words_is_mentioned(tmp_path):
     folder = prepared(tmp_path, CUES)
     data = build_spec(read_answer("CUT 1-2\nCUT 1-4", SPEC, CUES))

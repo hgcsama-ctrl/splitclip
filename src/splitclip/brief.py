@@ -648,6 +648,18 @@ def _read_back(spec: Spec, project: dict[str, Any], video: Path) -> tuple[dict[s
     return project, [what for what, is_lost in lost.items() if is_lost]
 
 
+def _grow_screens(project: dict[str, Any], info: MediaInfo) -> None:
+    """Larger SCREEN boxes, as in the finished clip. The editor has one for all shapes, so the tallest one decides."""
+    shapes = [canvas for canvas in map(Canvas.of, project.get("formats", ["9:16"])) if not canvas.wide]
+    if not shapes:
+        return
+    ratio = min(canvas.width / canvas.split()[2].height for canvas in shapes)
+    for part in (*project["segments"], project):
+        cam, screen = (part.get(box) or project.get(box) for box in BOXES["split"])
+        if cam and screen and ("cam_crop" in part or "scr_crop" in part):
+            part["scr_crop"] = grow(screen, ratio, info.width, info.height, cam)
+
+
 def for_editor(folder: Path, clip: Path | None) -> tuple[Path, dict[str, Any], list[str]]:
     """The video of a folder that `brief` made, what the editor needs to go on with a clip, and what it can't hold."""
     old, cues = _load(folder)
@@ -666,5 +678,6 @@ def for_editor(folder: Path, clip: Path | None) -> tuple[Path, dict[str, Any], l
         project["picked"] = True
         if shapes.is_file():
             project["formats"] = shapes.read_text(encoding="utf-8").split()
+        _grow_screens(project, probe(video))
     project["cues"] = [c for c in project["cues"] if c["text"] or c["translation"]]  # without the hidden lines
     return video, {k: v for k, v in project.items() if k in ("cover_at", *EDITABLE)}, lost

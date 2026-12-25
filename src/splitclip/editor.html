@@ -1408,7 +1408,7 @@ function readAnswer(text){
   const range=s=>/^\d[\d.:]*-\d[\d.:]*$/.test(same(s)),own=(s,c)=>c&&same(s)===`${c.start.toFixed(1)}-${c.end.toFixed(1)}`
   for(const full of text.split('\n')){
     const raw=full.replace(/<br\s*\/?>/gi,' ').replace(/｜/g,'|'),plain=raw.replace(/[*`]/g,'').replace(/：/g,':').replace(/[‐-―−～~]/g,'-').trim()
-    const head=plain.match(RegExp('^\\W*(?:(?:option|candidate|alternative)\\W*)?(?:(?:\\d+|[abc])\\W+)?CUT\\b\\W*?'+A,'i'))
+    const head=plain.match(RegExp('^\\W*(?:\\d+\\s*[.)、]\\s*)?(?:(?:option|candidate|alternative|方案|选项|备选)\\W*[123abc]\\W+)?CUT\\b\\W*?'+A,'i'))
     if(head){
       let rest=plain.slice(head[0].length),m=head
       do{const a=line(+m[1]),b=line(+m[2]),time=/[.:,]/.test(m[1]+m[2])||/\d\s*(?:s\b|秒)/i.test(m[0])||!a||!b||b.start<a.start;seconds||=time;cuts.push([parseTime(m[1]),parseTime(m[2]),a,b])}while((m=rest.match(RegExp('^\\s*(?:[,，、;；&+]|and|和)\\s*'+A,'i')))&&(rest=rest.slice(m[0].length),true))

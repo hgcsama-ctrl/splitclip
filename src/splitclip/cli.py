@@ -285,7 +285,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except (SplitclipError, OSError) as e:
-        text = f"{e.strerror}: {e.filename}" if isinstance(e, OSError) else str(e)
+        text = ": ".join(filter(None, (e.strerror, e.filename))) if isinstance(e, OSError) else ""
+        text = text or str(e)
         if args.json:
             print(json.dumps({"error": text, "problems": getattr(e, "problems", [])}, ensure_ascii=False, indent=2))
         else:

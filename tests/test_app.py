@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -12,7 +13,19 @@ from pathlib import Path
 import pytest
 
 from splitclip import __version__, media, speech, srt
-from splitclip.app import HOME_ENV, KEY_HEADER, MIRROR, RUNNING, Server, _first_words, build_spec, serve
+from splitclip.app import (
+    HOME_ENV,
+    KEY_HEADER,
+    MIRROR,
+    RUNNING,
+    Server,
+    _already_open,
+    _ask,
+    _first_words,
+    _replace,
+    build_spec,
+    serve,
+)  # fmt: skip
 from splitclip.errors import SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
@@ -608,3 +621,65 @@ def test_agent_guide_installs(tmp_path):
     paths = install_skill(skill_text(), tmp_path)
     assert len(paths) == 2
     assert all(p.read_text(encoding="utf-8").startswith("---\nname: splitclip\n") for p in paths)
+
+
+def test_a_tab_with_old_lines_cannot_start_to_listen(client, talk, listener):
+    """It would take over the newest revisions, and save its old lines on top of the new ones."""
+    old = client.json(f"{talk}/save", {"by": "a", "base": {}, "segments": [{"start": 1, "end": 9}]})["revs"]
+    mine = {"cues": [{"start": 2, "end": 3, "text": "by hand"}], "heard": [[0, 5]]}
+    client.json(f"{talk}/save", {"by": "b", "base": old, **mine})
+    assert client.fails(f"{talk}/transcribe", {"by": "a", "base": old}) == 409
+    assert "speech" not in [job["kind"] for job in client.server.studio.jobs.values()]
+
+
+def test_lines_that_are_there_already_are_not_added_again(client, talk, listener):
+    """Version 0.5 can listen to all of a project from 0.6 without noting it."""
+    lines = [{"start": float(at), "end": at + 1.0, "text": f"line {at}"} for at in range(100)]
+    client.json(f"{talk}/save", {"cues": lines, "heard": [[5, 19]]})
+    listener.go.release(9)
+    client.json(f"{talk}/transcribe", {})
+    until(lambda: client.json("/api/job/talk")["state"] == "done")
+    assert len(client.json(talk)["cues"]) == 100
+
+
+def test_a_file_that_is_still_open_is_replaced_a_little_later(tmp_path, monkeypatch):
+    (tmp_path / "new").write_text("new")
+    tries, waited, replace = [], [], Path.replace
+
+    def refuse(self, to):
+        tries.append(to)
+        if len(tries) < limit:
+            raise PermissionError(13, "Access is denied")
+        return replace(self, to)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    monkeypatch.setattr("splitclip.app.time.sleep", waited.append)
+    limit = 4
+    _replace(tmp_path / "new", tmp_path / "old.mp4")
+    assert (tmp_path / "old.mp4").read_text() == "new" and len(waited) == 3
+    limit = 1000
+    with pytest.raises(SplitclipError, match=r"old\.mp4 is open in another program"):
+        _replace(tmp_path / "old.mp4", tmp_path / "old.mp4")
+    assert sum(waited) < 40
+
+
+@pytest.mark.parametrize("answer", [b"SSH-2.0-OpenSSH_9.9\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n{"])
+def test_another_program_on_the_old_port_does_not_matter(tmp_path, answer):
+    with socket.create_server(("127.0.0.1", 0)) as other:
+
+        def talk():
+            with other.accept()[0] as line:
+                line.recv(1000)
+                line.sendall(answer)
+
+        threading.Thread(target=talk, daemon=True).start()
+        url = f"http://127.0.0.1:{other.getsockname()[1]}/#key=k"
+        (tmp_path / RUNNING).write_text(json.dumps({"url": url, "version": __version__}))
+        assert _already_open(tmp_path) == ""
+
+
+def test_a_second_start_says_why_a_file_cannot_be_opened(client, tmp_path):
+    (tmp_path / "bad.mp4").write_bytes(b"only words" * 100)
+    address, key = client.server.url.split("/#key=")
+    with pytest.raises(SplitclipError, match="failed with exit code"):
+        _ask(address, key, "/api/open", {"path": str(tmp_path / "bad.mp4")})

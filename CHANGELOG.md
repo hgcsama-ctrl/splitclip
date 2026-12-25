@@ -14,7 +14,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 - **Chinese comes in simplified characters with proper punctuation**, also when the language is found automatically. Before, some videos came out in traditional characters or without commas. “Chinese, traditional” is a choice of its own.
 - Lines start with the voice, and no longer blink between two sentences.
-- Two rows break after a comma or another pause where they can, and never inside a number or a name. A long translation no longer leaves one word alone in the second row.
+- Two rows break after a comma or another pause where they can, and never inside an English word or a number such as 128块. A long translation no longer leaves one word alone in the second row.
 - Letters are bigger in 16:9, so they can be read on a phone held upright.
 - **An AI can correct misheard words.** The lines it changed are marked, with the old words and a way back.
 
@@ -22,7 +22,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 - **A third way to place the picture: one part of it, shown large.** For one person in a wide picture, or one corner of the screen.
 - **The picture can change during the clip.** Six small pictures in step 3 show how it looks from start to end. Click one that is wrong and press “Use other boxes from here on”. From there on it has boxes and a layout of its own, and the sound goes on without a gap.
-- **Making a video takes about half as long**, because the picture is encoded once instead of twice. It also looks slightly better, and files are about 10% larger.
+- **Making a video takes a quarter to a half less time**, because the picture is encoded once instead of twice. It also looks slightly better, and files are about 10% larger.
 - Colours are right for more kinds of video, such as old ones in low resolution, some from phones and some screen recordings.
 - Sound stays exactly in step in clips with many cuts. Before, it could run about 14 ms early.
 
@@ -42,8 +42,9 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 **When something goes wrong**
 
+- Two tabs with the same project can't overwrite each other's work while one of them listens.
 - Starting splitclip a second time opens the editor that is already running. Two copies on one project no longer damage each other's videos.
-- When the program has stopped, the page shows the command that starts it again.
+- When the program has stopped, the page says that changes are not saved any more, and shows the command that starts it again.
 - A full disk, too little memory, a damaged video and a link that can't be downloaded are explained in plain words, with what to do next.
 - A graphics card that can't be used no longer stops the subtitles.
 - An old ffmpeg on the computer, such as the one in Ubuntu 22.04, no longer breaks splitclip. It uses its own.

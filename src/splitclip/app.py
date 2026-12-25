@@ -7,6 +7,7 @@ time, so moving a cut never shifts the text; `build_spec` converts them when ren
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import mimetypes
 import os
@@ -21,6 +22,7 @@ import threading
 import time
 import traceback
 import unicodedata
+import urllib.error
 import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterable
@@ -59,7 +61,7 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
 )
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
-    "picked", "numbered", "language", "heard", "title",
+    "picked", "numbered", "language", "heard", "title", "title_for",
 )  # fmt: skip
 BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000
@@ -172,6 +174,18 @@ def _check(project: dict[str, Any], base: dict[str, int] | None, by: str, fields
         raise Conflict("This project was changed in another tab. Reload the page to see the newer version.")
 
 
+def _replace(new: Path, old: Path) -> None:
+    """Windows refuses this while somebody still reads the old file, such as the browser that has just played it."""
+    for wait in (0.1, 0.2, 0.5, 1, 2, 4, 8, 8, 0):
+        try:
+            new.replace(old)
+            return
+        except PermissionError as e:
+            if not wait:
+                raise SplitclipError(f"{old.name} is open in another program. Close it there and try again.") from e
+            time.sleep(wait)
+
+
 def _first_words(spec: Spec) -> float | None:
     """A moment with the first subtitle on screen: a better cover than some frame in the middle."""
     at = 0.0
@@ -221,7 +235,7 @@ class Studio:
         path = self.root / project["id"] / "project.json"
         temp = path.with_suffix(f".{threading.get_ident()}.tmp")
         temp.write_text(json.dumps(project, ensure_ascii=False, indent=1), encoding="utf-8")
-        temp.replace(path)
+        _replace(temp, path)
 
     def update(
         self, pid: str, changes: dict[str, Any], allowed: tuple[str, ...] = EDITABLE,
@@ -385,13 +399,16 @@ class Studio:
             return job | {"rows": job["rows"][int(seen) :] if seen else []}
 
     def transcribe(
-        self, pid: str, language: str = "auto", parts: Iterable[Iterable[float]] = (), by: str = "", mirror: str = ""
-    ) -> dict[str, Any]:
+        self, pid: str, language: str = "auto", parts: Iterable[Iterable[float]] = (), by: str = "", mirror: str = "",
+        base: dict[str, int] | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
         """Write down what is said in these parts, or everywhere, wherever that has not been done yet.
 
         Finished lines are saved as they come, so a stop keeps them. They are only ever added to what is there.
         """
         project, run = self.load(pid), secrets.token_hex(4)
+        _check(project, base, by, ("cues", "heard"))
+        known = {(c["start"], c["text"]) for c in project["cues"]}  # version 0.5 left no note of what it had heard
         video, length = Path(project["video"]), project["duration"]
         chosen = [(float(a), float(b)) for a, b in parts]
         asked = [(max(0.0, a - MARGIN), min(length, b + MARGIN)) for a, b in chosen] or [(0.0, length)]
@@ -424,6 +441,7 @@ class Studio:
                 rows = [
                     {"start": c.start, "end": c.end, "text": srt.join(c.lines), "translation": "", "emphasis": "normal"}
                     for c in whole
+                    if (c.start, srt.join(c.lines)) not in known
                 ]
                 self.hear(pid, told + rows, _together([*heard, (a, max(a, b))]))
 
@@ -506,8 +524,12 @@ class Studio:
                 make(log, new, outputs)
                 out.mkdir(exist_ok=True)
                 shutil.rmtree(out / "clean", ignore_errors=True)  # it belongs to the clip that is replaced now
-                for file in new.iterdir():
-                    file.replace(out / file.name)
+                made = [(file, out / file.name) for file in new.iterdir()]
+                for _, old in made:
+                    if old.exists():
+                        _replace(old, old)  # changes nothing, but shows whether it can be replaced
+                for file, old in made:
+                    _replace(file, old)
                 text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"  # `clean` makes this same clip again
                 (folder / "spec.json").write_text(text, encoding="utf-8")
             finally:
@@ -805,7 +827,7 @@ class Handler(BaseHTTPRequestHandler):
                 studio.delete(pid)
             elif action == "transcribe":
                 parts, mirror = data.get("parts") or [], MIRROR if data.get("mirror") else ""
-                return self._json(studio.transcribe(pid, str(data.get("language") or "auto"), parts, by, mirror))
+                return self._json(studio.transcribe(pid, str(data.get("language") or "auto"), parts, by, mirror, base))
             elif action == "preview":
                 studio.preview(pid)
             elif action == "export":
@@ -929,7 +951,7 @@ def start_again() -> str:
 
 def _already_open(root: Path) -> str:
     """The address of an editor that is open for the same projects, or nothing. Two of them would only be confusing."""
-    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
         about = json.loads((root / RUNNING).read_text(encoding="utf-8"))
         address, key = about["url"].split("/#key=")
         ours = about["version"] == __version__ and re.fullmatch(r"http://127\.0\.0\.1:\d+", address)
@@ -942,8 +964,11 @@ def _ask(address: str, key: str, path: str, body: Any = None, timeout: float = 6
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(address + path, data, {KEY_HEADER: key})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # this computer needs no proxy
-    with opener.open(request, timeout=timeout) as answer:
-        return json.load(answer)
+    try:
+        with opener.open(request, timeout=timeout) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as e:
+        raise SplitclipError(json.load(e)["error"]) from e
 
 
 def _say_where(root: Path, url: str) -> None:

@@ -5,7 +5,7 @@ on:
   release:
     types: [published]
   pull_request:
-    paths: ["packaging/**", ".github/workflows/windows-app.yml", "pyproject.toml", "src/splitclip/speech.py"]
+    paths: ["packaging/**", ".github/workflows/windows-app.yml", "pyproject.toml", "src/**"]
   workflow_dispatch:
 
 permissions:
@@ -29,8 +29,8 @@ jobs:
     steps:
       - run: |
           before=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest --jq '.[].tagName' | grep -vx "$TAG" | head -1)
-          if gh release download "$before" -p splitclip-windows.zip; then
-            gh release upload "$TAG" splitclip-windows.zip
+          if gh release download "$before" -p splitclip-windows.zip -p ffmpeg-source.zip; then
+            gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip
           fi
 
   build:
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: actions/cache@v6
         with:
           path: build/windows
@@ -49,7 +49,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-app
-          path: dist/splitclip-windows.zip
+          path: |
+            dist/splitclip-windows.zip
+            dist/ffmpeg-source.zip
           compression-level: 0
           retention-days: 5
 
@@ -65,6 +67,15 @@ jobs:
       - run: python packaging/windows/test.py dist/splitclip-windows.zip
         env:
           PYTHONUTF8: "1"
+      # Beginners won't argue with a virus warning, so look for one before they do.
+      - name: Scan it with Microsoft Defender
+        shell: pwsh
+        run: |
+          Expand-Archive dist/splitclip-windows.zip scan
+          $scanner = Get-ChildItem "$env:ProgramData/Microsoft/Windows Defender/Platform/*/MpCmdRun.exe" | Select-Object -Last 1
+          if (-not $scanner) { $scanner = Get-Item "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" }
+          & $scanner -Scan -ScanType 3 -File (Resolve-Path scan).Path -DisableRemediation
+          if ($LASTEXITCODE) { exit 1 }
 
   publish:
     if: github.event_name == 'release'
@@ -76,7 +87,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows-app
-      - run: gh release upload "$TAG" splitclip-windows.zip --clobber
+      - run: gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip --clobber
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -3,10 +3,13 @@ rem Starts the editor with the Python in the app folder. Nothing is installed.
 title splitclip
 cd /d "%~dp0"
 if not exist "app\python\python.exe" goto zipped
-rem A short relative path: the speech engine cannot open folders with Chinese names.
+set "SPLITCLIP_APP=1"
+rem The model in this package needs no network. Somebody who chose another one gets that.
+if defined SPLITCLIP_WHISPER_MODEL goto start
 set "SPLITCLIP_WHISPER_MODEL=app\model"
 set "HF_HUB_OFFLINE=1"
-set "SPLITCLIP_APP=1"
+
+:start
 "app\python\python.exe" -m splitclip %*
 if errorlevel 1 if "%~1"=="" pause
 exit /b %errorlevel%

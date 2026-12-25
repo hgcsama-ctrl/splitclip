@@ -9,6 +9,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 - **The boxes can change during the clip.** Six small pictures in step 3 show how the clip looks from start to end. Click one that is wrong and press “Use other boxes from here on”.
 - **An AI can correct misheard words.** The lines it changed are marked, with the old words and a way back.
 - The message for an AI is a third shorter, so a video of up to about an hour fits into one message of the chats with a limit. A longer one is sent in parts.
+- The AI also suggests a title for your post. It waits beside the finished video, with a button to copy it.
 - When an AI numbers its translations wrongly, the editor says so instead of filling in the wrong lines, and has a message ready to send back.
 - The translation becomes the big line for every chosen part. Before, that failed for parts after the 40th subtitle.
 - The first download of the speech model shows how far it is and can be stopped. If it fails, one button tries a mirror site.

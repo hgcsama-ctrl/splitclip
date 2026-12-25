@@ -59,7 +59,7 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
 )
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
-    "picked", "numbered", "language", "heard",
+    "picked", "numbered", "language", "heard", "title",
 )  # fmt: skip
 BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000

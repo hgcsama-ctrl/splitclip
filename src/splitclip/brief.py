@@ -25,7 +25,7 @@ from .app import BOXES, EDITABLE, _first_words, build_spec
 from .audit import audit
 from .errors import SplitclipError
 from .ingest import ORIGIN, file_name, ingest, is_url, name_of, origin, safe_id
-from .media import MediaInfo, ffmpeg, grab_frame, probe, upright
+from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, upright
 from .render import Canvas, RenderResult, render
 from .spec import FPS, Shot, Spec, check_sources, load_spec, parse_spec
 
@@ -368,8 +368,8 @@ def box_changes(shot: Shot, info: MediaInfo) -> list[float]:
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         look = f"{','.join(upright(info, Path(tmp)))},crop={width}:{height}:{left}:{top}"
         ffmpeg(
-            "-ss", f"{shot.start:.3f}", "-t", f"{shot.duration:.3f}", "-i", shot.src.resolve(), "-filter_complex",
-            f"[0:v:{info.stream}]fps={FPS}:start_time=0,{look},scale={w}:{h}:flags=area,format=gray[v]",
+            "-noaccurate_seek", "-ss", f"{shot.start:.3f}", "-i", shot.src.resolve(), "-filter_complex",
+            f"[0:v:{info.stream}]{on_screen(0, shot.duration)},{look},scale={w}:{h}:flags=area,format=gray[v]",
             "-map", "[v]", "-f", "rawvideo", "box.raw", cwd=Path(tmp),
         )  # fmt: skip
         data = (Path(tmp) / "box.raw").read_bytes()

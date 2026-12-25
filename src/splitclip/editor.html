@@ -1009,11 +1009,13 @@ function letter(g,{main,second},look,W,y,high,edge,scale=1){
   const wide=t=>g.measureText(t).width
   const lines=(text,size,least)=>{
     for(let s=size;s>=least;s--){face(s);if(wide(text)<=inner)return [s,[text]]}
-    const out=[];let line='';for(const x of text.match(TOKENS)||[]){if(line&&!NOSTART.includes(x[0])&&wide((line+x).trimEnd())>inner){out.push(line.trimEnd());line=''}line+=x}
-    out.push(line.trimEnd());return [least,out.length===2?halves(text,least):out]
+    const parts=(text.match(TOKENS)||[]).flatMap(w=>wide(w.trimEnd())>inner?w.match(/[\s\S][\u0300-\u036f]*/gu):[w]),out=[];let line='' // a word wider than the row breaks between its letters
+    for(const x of parts){if(line&&wide((line+x).trimEnd())>inner+(NOSTART.includes(x[0])?2*least:0)){out.push(line.trimEnd());line=''}line+=x}
+    out.push(line.trimEnd());if(out.length!==2)return [least,out]
+    const even=halves(text,least,parts);return [least,Math.max(...even.map(wide))>inner+2*least?out:even]
   }
-  const halves=(text,s)=>{ // after a punctuation mark if the rows are not too uneven, or else in the middle
-    face(s);const x=text.match(TOKENS)||[];let best=[text],least=1e9
+  const halves=(text,s,x=text.match(TOKENS)||[])=>{ // after a punctuation mark if the rows are not too uneven, or else in the middle
+    face(s);let best=[text],least=1e9
     for(let i=1;i<x.length;i++){if(NOSTART.includes(x[i][0]))continue;const r=[x.slice(0,i).join('').trimEnd(),x.slice(i).join('').trim()];let w=Math.max(...r.map(wide));if(w<=inner&&(!x[i-1].trim()||NOSTART.includes(r[0].at(-1))))w/=1.5;if(w<least){least=w;best=r}}
     return best
   }

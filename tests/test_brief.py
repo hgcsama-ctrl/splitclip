@@ -101,6 +101,14 @@ def test_a_box_that_loses_its_picture_is_found(tmp_path):
     assert changes == [2.0]  # and nothing at 1.0, where the same picture starts again
 
 
+def test_a_box_in_a_recording_that_stores_only_changes(tmp_path):
+    video = tmp_path / "slides.mkv"
+    slides = "color=black:s=320x180:r=10:d=40,negate=enable='gte(t,20)',select='lt(mod(t,20),0.35)'"
+    ffmpeg("-f", "lavfi", "-i", slides, "-fps_mode", "vfr", "-c:v", "libx264", "-pix_fmt", "yuv420p", video)
+    shot = Shot("1", video, 12.0, 26.0, "crop", pic_crop=(0, 0, 160, 160))
+    assert box_changes(shot, probe(video)) == [pytest.approx(8.0, abs=0.1)]
+
+
 def test_every_mistake_is_reported_at_once():
     with pytest.raises(SplitclipError) as e:
         read_answer("9|x\nhello\n1|a|b|c\nCAM 1,2,3,4", SPEC, CUES)

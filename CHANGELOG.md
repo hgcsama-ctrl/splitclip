@@ -23,6 +23,8 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 - **A third way to place the picture: one part of it, shown large.** For one person in a wide picture, or one corner of the screen.
 - **The picture can change during the clip.** Six small pictures in step 3 show how it looks from start to end. Click one that is wrong and press “Use other boxes from here on”. From there on it has boxes and a layout of its own, and the sound goes on without a gap.
 - **Making a video takes a quarter to a half less time**, because the picture is encoded once instead of twice. It also looks slightly better, and files are about 10% larger.
+- **Screen recordings show the right slide.** Some store a picture only when it changes. Clips and covers from them showed the next slide, or nothing after the last one.
+- A very long word, such as a scream or a link, stays inside the picture.
 - Colours are right for more kinds of video, such as old ones in low resolution, some from phones and some screen recordings.
 - Sound stays exactly in step in clips with many cuts. Before, it could run about 14 ms early.
 
@@ -35,9 +37,10 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 **Working with an agent**
 
-- **`splitclip clips/<name>` opens a clip that an agent made in the editor**, with its subtitles, cuts and boxes.
+- **`splitclip clips/<name>` opens a clip that an agent made in the editor**, with its subtitles, cuts, boxes and shapes, also after its `cut.json` was edited.
 - Clips get large subtitles and a cover with the first words. Each part can have its own picture, and an agent can correct misheard words or show only one language.
 - The check picture shows every part and every highlighted line, and splitclip warns when a camera box suddenly holds something else.
+- While it listens, `brief` prints one line for each 10 percent instead of hundreds, so an agent reads less.
 - Clip names keep Chinese and other letters, so two clips no longer replace each other.
 
 **When something goes wrong**

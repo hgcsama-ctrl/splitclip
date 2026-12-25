@@ -132,6 +132,29 @@ def test_a_clip_without_words_for_another_editor(demo_dir, tmp_path, capsys):
 
 
 @pytest.mark.ffmpeg
+def test_very_short_shots_join_without_a_wrong_time(tmp_path):
+    """The shots are joined without a second encode, so every one has to begin where the last one ended."""
+    ffmpeg("-f", "lavfi", "-i", "testsrc2=s=320x180:r=60:d=2", "-f", "lavfi", "-i", "sine=d=2", tmp_path / "a.mkv")
+    ffmpeg("-f", "lavfi", "-i", "testsrc=s=160x120:r=24:d=2", tmp_path / "silent.mkv")
+    looks = [{"layout": "fit"}, {"layout": "crop", "pic_crop": [0, 0, 100, 100], "bw": True}]
+    looks.append({"layout": "split", "cam_crop": [0, 0, 60, 60], "scr_crop": [60, 0, 100, 120]})
+    lengths = [1, 4, 2, 1, 7, 3]
+    shots = [
+        {"src": ("a.mkv", "silent.mkv")[i % 2], "start": i / 10, "end": round(i / 10 + n / 30, 4), **looks[i % 3]}
+        for i, n in enumerate(lengths)
+    ]
+    video = render(parse_spec({"id": "a", "shots": shots}, tmp_path), tmp_path).video
+    read = [require("ffmpeg"), "-v", "warning", "-i", str(video)]
+    copied = subprocess.run([*read, "-c", "copy", "-f", "framecrc", "-"], capture_output=True, text=True, check=True)
+    packets = [line.split(",") for line in copied.stdout.splitlines() if line[0] != "#"]
+    times = [(int(dts), int(pts)) for stream, dts, pts, *_ in packets if int(stream) == 0]
+    step = times[1][0]
+    assert times == [(i * step, i * step) for i in range(sum(lengths))]
+    decoded = subprocess.run([*read, "-f", "null", "-"], capture_output=True, text=True, check=True)
+    assert not copied.stderr and not decoded.stderr
+
+
+@pytest.mark.ffmpeg
 def test_silent_still_source(tmp_path):
     """No audio track, a still in the bottom panel, and an odd size."""
     src = tmp_path / "in.mp4"

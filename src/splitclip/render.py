@@ -18,6 +18,9 @@ from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run, upright
 from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
+# The same for every shot, so that they join by copying. Without B-frames (`-bf 0`) even a shot of one or two
+# frames starts at the right time.
+H264 = ("-c:v", "libx264", "-crf", "18", "-preset", "faster", "-bf", "0", "-pix_fmt", "yuv420p")
 
 
 @dataclass(frozen=True)
@@ -215,16 +218,15 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
         audio = f"[{add_input('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]"
     # Pad then trim to the exact picture length. The tiny fades hide clicks at the cuts.
     graph.append(
-        f"{audio}aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{dur},"
+        f"{audio}aresample=48000,aformat=channel_layouts=stereo,apad,atrim=end_sample={shot.frames * 48000 // FPS},"
         f"afade=t=in:d=0.02,afade=t=out:st={max(0.0, shot.duration - 0.025):.4f}:d=0.025[aout]"
     )
 
-    # Near-lossless intermediate with PCM audio: no AAC padding, so cuts stay in sync.
-    out = work / f"{name}.mkv"
+    # This is the finished picture, but PCM audio: no AAC padding, so cuts stay in sync.
+    out = work / f"{name}.mov"
     ffmpeg(
         *inputs, "-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]",
-        "-frames:v", str(shot.frames), "-c:v", "libx264", "-crf", "12", "-preset", "veryfast",
-        "-c:a", "pcm_s16le", out, cwd=work,
+        "-frames:v", str(shot.frames), *H264, "-c:a", "pcm_s16le", out, cwd=work,
     )  # fmt: skip
     return out
 
@@ -359,7 +361,6 @@ def _join(spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path,
         ffmpeg(
             "-f", "concat", "-safe", "0", "-i", listing,
             "-af", _loudness_filter(listing),
-            "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
         )  # fmt: skip
         part.replace(video)

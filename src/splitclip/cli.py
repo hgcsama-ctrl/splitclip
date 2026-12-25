@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import re
 import sys
+from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
 from . import __version__, app
-from .audit import audit, doctor
-from .brief import brief, clock, cut, describe
+from .audit import audit, checkup
+from .brief import CUT, brief, clips_in, clock, cut, describe, for_editor
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
-from .ingest import ingest, is_url
+from .ingest import file_name, ingest, is_url
 from .media import probe
 from .render import check_outputs, check_text, render, render_clean
 from .skill import install_skill, skill_text
@@ -29,6 +31,21 @@ COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "ingest", "validate", "rende
 
 def _log(message: str) -> None:
     print(message, file=sys.stderr)
+
+
+def _progress() -> Callable[[str], None]:
+    """`_log` for something long. An agent pays for every line it reads, so a file or pipe gets one for each 10%."""
+    last = ""
+
+    def log(message: str) -> None:
+        nonlocal last
+        if not sys.stderr.isatty():
+            message = re.sub(r"\d%$", "0%", message)
+        if message != last:
+            _log(message)
+        last = message
+
+    return log
 
 
 def _emit(result: Any, as_json: bool, text: str) -> None:
@@ -43,9 +60,9 @@ def _files(result: Any) -> str:
 
 
 def _doctor(args: argparse.Namespace) -> int:
-    rows = doctor()
+    rows = checkup()
     data = [dict(zip(("name", "required", "ok", "detail"), r, strict=True)) for r in rows]
-    marks = [("ok" if r["ok"] else "MISSING" if r["required"] else "optional") for r in data]
+    marks = [("ok" if r["ok"] else "PROBLEM" if r["required"] else "optional") for r in data]
     text = "\n".join(f"{m:<9}{r['name']:<12}{r['detail']}" for m, r in zip(marks, data, strict=True))
     _emit(data, args.json, text)
     return int(any(r["required"] and not r["ok"] for r in data))
@@ -59,13 +76,13 @@ def _demo(args: argparse.Namespace) -> int:
 
 
 def _ingest(args: argparse.Namespace) -> int:
-    result = ingest(args.source, args.out, args.id, args.model, args.language, args.force, _log)
+    result = ingest(args.source, args.out, args.id, args.model, args.language, args.force, _progress())
     _emit(result, args.json, _files(result))
     return 0
 
 
 def _brief(args: argparse.Namespace) -> int:
-    result = brief(args.source, args.out, args.id, args.model, args.language, args.first, args.last, log=_log)
+    result = brief(args.source, args.out, args.id, args.model, args.language, args.first, args.last, log=_progress())
     _emit(result, args.json, str(result))
     return 0
 
@@ -77,7 +94,9 @@ def _cut(args: argparse.Namespace) -> int:
     except (OSError, UnicodeDecodeError) as e:
         raise SplitclipError(f"Cannot read {args.answer}: {e}") from e
     ratios = list(dict.fromkeys(resolve(name) for name in args.formats)) or ["9:16"]
-    result = cut(args.folder, answer, ratios, args.out, args.name)
+    # The edited cut.json of a clip makes that clip again, not a second one.
+    name = args.name or (_name(Path(args.answer)) if args.answer.endswith(f".{CUT}") else "")
+    result = cut(args.folder, answer, ratios, args.out, name)
     _emit(result, args.json, describe(result))
     return int(bool(result.problems))
 
@@ -109,8 +128,60 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _name(clip: Path) -> str:
+    """The --name of a clip, from the name of its cut.json."""
+    return clip.name.removesuffix(CUT).rstrip(".")
+
+
+def _found(text: str) -> str:
+    """The cut.json of a clip, also when its --name is typed with the spaces that became `-` in the name of the file."""
+    clip = Path(text)
+    try:
+        if text.endswith(f".{CUT}") and not clip.exists():
+            clip = clip.with_name(f"{file_name(_name(clip))}.{CUT}")
+            return str(clip) if clip.is_file() else text
+    except (SplitclipError, OSError):  # a name without letters, or one that is too long
+        pass
+    return text
+
+
+def _is_brief(path: str) -> bool:
+    """Whether this is a folder that `brief` made, or the cut.json of a clip in one."""
+    given = Path(path)
+    clip = given.is_file() and (given.name == CUT or given.name.endswith(f".{CUT}"))
+    return bool(path) and ((given.parent if clip else given) / "spec.json").is_file()
+
+
+def _open_brief(given: Path) -> str:
+    """The id of an editor project with what an agent made. The same clip opens the same project again."""
+    folder, clips = (given.parent, [given]) if given.is_file() else (given, clips_in(given))
+    clip = clips[-1] if clips else None
+    video, fields, lost = for_editor(folder, clip)
+    probe(video)  # fail before making a folder
+    named = clip and _name(clip)
+    if len(clips) > 1:
+        this, start = named or folder.resolve().name, app.start_again() or "splitclip"
+        _log(f"This is {this}, the clip made last. To open another one / 打开的是最后做的 {this}，想开别的就运行：")
+        paths = [f'"{other}"' if " " in str(other) else other for other in clips[-2::-1]]  # also for Windows
+        _log("\n".join(f"  {start} {path}" for path in paths))
+    if lost:
+        _log(
+            f"The editor has no place for these, so they are left out / 编辑器放不下这些，没有带进来：{', '.join(lost)}"
+        )
+    studio = app.Studio(app.home())
+    made_from = hashlib.sha256(json.dumps([str(video), fields], sort_keys=True).encode()).hexdigest()
+    for project in studio.projects():
+        if studio.load(project["id"]).get("made_from") == made_from:
+            return project["id"]
+    name = studio.new_folder(folder.resolve().name)
+    title = f"{named} ({video.name})" if named else video.name
+    return studio.create(name, video, title, made_from=made_from, **fields)["id"]
+
+
 def _ui(args: argparse.Namespace) -> int:
-    def announce(url: str) -> None:
+    pid = _open_brief(Path(args.video)) if _is_brief(args.video) else ""
+
+    def announce(url: str, new: bool) -> None:
         text = (
             f"splitclip is open at {url}\n"
             "If no page appeared, copy that address into your browser.\n"
@@ -118,9 +189,13 @@ def _ui(args: argparse.Namespace) -> int:
             "编辑器已经在浏览器里打开。没看到的话，把上面 http 开头的整串地址复制到浏览器。\n"
             "剪片的时候别关这个窗口，用完再关。"
         )
+        if again := app.start_again():
+            text += f"\n\nNext time, start it with / 下次再用，在终端里输入：\n{again}"
+        if not new:
+            text = f"splitclip was open already: {url}\nsplitclip 本来就开着，已经在浏览器里打开。原来那个窗口别关。"
         print(json.dumps({"url": url}) if args.json else text, flush=True)
 
-    app.serve(args.video, args.port, not args.no_browser, args.idle, announce)
+    app.serve("" if pid else args.video, args.port, not args.no_browser, args.idle, announce, pid)
     return 0
 
 
@@ -185,12 +260,16 @@ def build_parser() -> argparse.ArgumentParser:
         )  # fmt: skip
 
     p = command("ui", _ui, "open the editor in your browser (default)")
-    p.add_argument("video", nargs="?", default="", help="video file to open")
+    p.add_argument(
+        "video", nargs="?", default="",
+        help="what to open: a video file, a folder that `brief` made (opens the clip made last), "
+        "or the NAME.cut.json of another clip in that folder",
+    )  # fmt: skip
     p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
     p.add_argument("--no-browser", action="store_true", help="print the link without opening it")
     p.add_argument("--idle", type=float, default=0, metavar="MINUTES", help="stop when no page has been open this long")
 
-    command("doctor", _doctor, "check ffmpeg, fonts and optional tools")
+    command("doctor", _doctor, "check ffmpeg, fonts, the speech model and optional tools")
 
     p = command("demo", _demo, "draw a sample video and render a clip from it")
     p.add_argument("-o", "--out", type=Path, default=Path("splitclip-demo"), help="output folder")
@@ -206,7 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("cut", _cut, "render a short answer to `brief`, then check the result; exits 1 if a check fails")
     p.add_argument("folder", type=Path, help="folder that `brief` made")
-    p.add_argument("answer", help="answer file, or - to read it from standard input")
+    p.add_argument("answer", help="answer file, the cut.json of a clip, or - to read from standard input")
     p.add_argument("--name", default="", help="file name for the clip, to make several from one video")
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
     platforms(p)
@@ -247,11 +326,11 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
-    argv = sys.argv[1:] if argv is None else argv
-    # `splitclip` and `splitclip video.mp4` open the editor.
-    if not argv or (not argv[0].startswith("-") and argv[0] not in COMMANDS and Path(argv[0]).is_file()):
+    argv = [_found(text) for text in (sys.argv[1:] if argv is None else argv)]
+    # `splitclip`, `splitclip video.mp4` and `splitclip clips/talk` open the editor.
+    if not argv or (argv[0] not in COMMANDS and (Path(argv[0]).is_file() or _is_brief(argv[0]))):
         argv = ["ui", *argv]
-    if argv and argv[0] not in COMMANDS and not argv[0].startswith("-") and re.search(r"[./\\]", argv[0]):
+    if argv[0] not in COMMANDS and not argv[0].startswith("-") and re.search(r"[./\\]", argv[0]):
         link = "To use a link, open the editor and paste it, or run `splitclip brief LINK`."
         print("error: " + (link if is_url(argv[0]) else f"Video not found: {argv[0]}"), file=sys.stderr)
         return 2
@@ -261,7 +340,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return args.func(args)
     except (SplitclipError, OSError) as e:
-        text = f"{e.strerror}: {e.filename}" if isinstance(e, OSError) else str(e)
+        text = ": ".join(filter(None, (e.strerror, e.filename))) if isinstance(e, OSError) else ""
+        text = text or str(e)
         if args.json:
             print(json.dumps({"error": text, "problems": getattr(e, "problems", [])}, ensure_ascii=False, indent=2))
         else:

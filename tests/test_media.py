@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from splitclip import fonts, media, speech
+from splitclip.brief import box_changes
 from splitclip.errors import SplitclipError
 from splitclip.ingest import name_of, safe_id
 from splitclip.media import _probe_with_ffmpeg, ffmpeg, grab_frame, probe, write_sdr_lut
@@ -40,6 +41,87 @@ def test_a_cut_shows_what_was_on_screen_not_what_comes_next(tmp_path):
     assert red > 150 and blue < 80
     grab_frame(video, 1.5, tmp_path / "f.jpg")
     assert pixel(tmp_path / "f.jpg")[0] > 150
+
+
+@pytest.mark.parametrize("kind", ["mp4", "mkv"])
+@pytest.mark.parametrize("gap", [3, 14, 40, 200])
+def test_a_slide_stays_until_the_next_one(tmp_path, gap, kind):
+    """A recording that stores a few frames when the slide changes, and then none for up to minutes."""
+    video, still = tmp_path / f"slides.{kind}", tmp_path / "f.jpg"
+    # The mp4 has a whole picture at each change. ffmpeg then enters it too late, at the next slide.
+    whole = ["-force_key_frames", f"expr:gte(t,n_forced*{gap})"] if kind == "mp4" else []
+    slides = f"color=red:s=320x180:r=10:d={3 * gap},hue=h='120*floor(t/{gap})',select='lt(mod(t,{gap}),0.35)'"
+    ffmpeg("-f", "lavfi", "-i", slides, "-f", "lavfi", "-i", f"sine=d={3 * gap}", "-fps_mode", "vfr",
+           "-c:v", "libx264", *whole, "-c:a", "aac", video)  # fmt: skip
+    for slide in range(3):
+        at = round(gap * (slide + 0.7), 1)
+        grab_frame(video, at, still)
+        for picture in (still, clip(video, at, at + 0.2, tmp_path / "out").cover):
+            shown = pixel(picture)
+            assert shown.index(max(shown)) == slide  # red, green, blue
+
+
+def test_the_first_seconds_of_a_recording_with_one_whole_picture(tmp_path):
+    """Its sound starts a little before 0, so there is nothing before the place where a clip begins."""
+    video = tmp_path / "screen.mkv"
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=42,select='lt(t,0.35)'", "-f", "lavfi", "-i", "sine=d=42",
+           "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "aac", video)  # fmt: skip
+    for start in (0, 0.01, 0.4, 7.51):
+        assert pixel(clip(video, start, start + 0.4, tmp_path / "out").cover)[0] > 150
+        shots = [{"start": start, "end": start + 0.4}]
+        shot = parse_spec({"id": "c", "src": str(video), "layout": "fit", "shots": shots}).shots[0]
+        assert box_changes(shot, probe(video)) == []
+
+
+def test_a_recording_that_holds_its_pictures_back_has_sound(tmp_path, heard):
+    """An encoder keeps some pictures until it has more of them. If they are few, the sound is stored long before."""
+    video = tmp_path / "slides.mkv"
+    slides = "color=red:s=320x180:r=10:d=60,hue=h='120*floor(t/20)',select='not(mod(n,200))'"
+    ffmpeg("-f", "lavfi", "-i", slides, "-f", "lavfi", "-i", "sine=300:d=60", "-fps_mode", "vfr",
+           "-c:v", "libx264", "-c:a", "aac", video)  # fmt: skip
+    done = clip(video, 25, 27, tmp_path / "out")
+    ffmpeg("-i", done.video, "-ac", "1", "-ar", "3000", "-f", "s16le", tmp_path / "a.raw")
+    sound = array("h", (tmp_path / "a.raw").read_bytes())
+    assert min(max(map(abs, sound[i : i + 300])) for i in range(300, 5700, 300)) > 1500
+    red, green, blue = pixel(done.cover)
+    assert green > max(red, blue)
+    speech.transcribe(video, start=25, end=27)
+    assert heard == [[0.0, 2.0, 2.0]]
+
+
+@pytest.mark.parametrize("kind", ["mp4", "mkv"])
+def test_a_video_that_was_trimmed_without_encoding_it_again(tmp_path, kind):
+    """Its sound begins at once, its picture seconds later. The clip has both, as in a player."""
+    whole, video, raw = tmp_path / "whole.mp4", tmp_path / f"trimmed.{kind}", tmp_path / "a.raw"
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=20", "-f", "lavfi", "-i", "sine=d=20", "-c:v", "libx264",
+           "-g", "50", "-c:a", "aac", whole)  # fmt: skip
+    ffmpeg("-i", whole, "-ss", "7", "-c", "copy", video)
+    done = clip(video, 0, 5, tmp_path / "out")
+    assert pixel(done.cover)[0] > 150
+    ffmpeg("-i", done.video, "-ac", "1", "-ar", "1000", "-f", "s16le", raw)
+    assert max(map(abs, array("h", raw.read_bytes())[500:1500])) > 1500
+
+
+def test_a_still_from_a_recording_that_is_hard_to_enter(tmp_path):
+    """A whole picture only every eight seconds, and no index: a search ends after the last one."""
+    video, still = tmp_path / "long.ts", tmp_path / "f.jpg"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=30,format=yuv420p,geq=lum='40+6*floor(T)':cb=128:cr=128",
+           "-c:v", "libx264", "-g", "200", "-sc_threshold", "0", video)  # fmt: skip
+    seen = []
+    for at in (3.5, 13.5, 21.5, 28.5):  # one after the other into the same file
+        grab_frame(video, at, still)
+        seen.append(pixel(still)[0])
+    steps = [b - a for a, b in zip(seen, seen[1:], strict=False)]
+    assert steps == pytest.approx([60 * 1.16, 48 * 1.16, 42 * 1.16], abs=4)
+
+
+def test_a_still_from_before_the_first_picture(tmp_path):
+    video, still = tmp_path / "late.mkv", tmp_path / "f.jpg"
+    ffmpeg("-f", "lavfi", "-i", "sine=d=6", "-itsoffset", "4", "-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=2",
+           "-c:v", "libx264", "-c:a", "aac", video)  # fmt: skip
+    for at in (0.5, 3):
+        grab_frame(video, at, still)
+        assert pixel(still)[0] > 150
 
 
 def beats(video, tmp_path):
@@ -126,6 +208,45 @@ def test_every_step_uses_the_first_audio_track(tmp_path, monkeypatch):
     monkeypatch.setattr(speech, "_faster_whisper", listen)
     speech.transcribe(video)
     assert heard["peak"] > 1000  # the second track is silent
+
+
+@pytest.mark.parametrize("reader", [probe, _probe_with_ffmpeg])
+def test_a_damaged_file_and_one_without_a_picture_are_told_apart(tmp_path, reader):
+    (tmp_path / "bad.mp4").write_bytes(b"only words" * 100)
+    with pytest.raises(SplitclipError, match=r"^ff(mpeg|probe) failed with exit code \d+:\n[\s\S]*Invalid data"):
+        reader(tmp_path / "bad.mp4")
+    ffmpeg("-f", "lavfi", "-i", "sine=300:d=1", tmp_path / "sound.wav")
+    with pytest.raises(SplitclipError, match="^No video stream in "):
+        reader(tmp_path / "sound.wav")
+
+
+@pytest.fixture
+def heard(monkeypatch):
+    """When the sound that Whisper gets begins and ends, and its length."""
+    heard = []
+
+    def listen(wav, *_):
+        with wave.open(str(wav), "rb") as f:
+            loud = [i for i, v in enumerate(array("h", f.readframes(f.getnframes()))) if abs(v) > 500]
+            heard.append([round(n / speech.RATE, 1) for n in (loud[0], loud[-1], f.getnframes())])
+        return []
+
+    monkeypatch.setattr(speech, "engine", lambda model="": "fake")
+    monkeypatch.setattr(speech, "_faster_whisper", listen)
+    return heard
+
+
+@pytest.mark.parametrize("kind", ["mkv", "ts"])
+def test_only_the_chosen_part_is_heard(tmp_path, heard, kind):
+    video, codecs = tmp_path / f"beep.{kind}", ["ffv1", "flac"] if kind == "mkv" else ["libx264", "aac"]
+    # The sound starts one second after the picture, with a tone from second 4 to 5.
+    ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=10:d=8", "-itsoffset", "1", "-f", "lavfi", "-i",
+           "sine=300:d=7,volume=0:enable='not(between(t,3,4))'", "-c:v", codecs[0], "-c:a", codecs[1],
+           video)  # fmt: skip
+    speech.transcribe(video)
+    speech.transcribe(video, start=0.5, end=5.5)
+    speech.transcribe(video, start=3.0)
+    assert heard == [[4.0, 5.0, 8.0], [3.5, 4.5, 5.0], [1.0, 2.0, 5.0]]
 
 
 @pytest.mark.parametrize("reader", [probe, _probe_with_ffmpeg])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +37,16 @@ def safe_id(name: str) -> str:
     return f"clip-{name}" if _RESERVED.match(name) else name
 
 
+def file_name(name: str) -> str:
+    """Like `safe_id`, but it keeps the letters of every language, so that 打工 and 离谱 stay two files."""
+    name = unicodedata.normalize("NFC", name)
+    name = "".join(c if c in "._-" or unicodedata.category(c)[0] in "LMN" else " " for c in name)
+    name = re.sub(" +", "-", name)[:60].strip("-._")
+    if not name:
+        raise SplitclipError("The name of the clip needs a letter or a digit, for example part-2")
+    return f"clip-{name}" if _RESERVED.match(name) else name
+
+
 def is_url(source: str) -> bool:
     return bool(re.match(r"https?://", source))
 
@@ -57,12 +68,32 @@ def origin(source: str) -> str:
     return hashlib.sha256(source.encode()).hexdigest()
 
 
+BY_HAND = "Download the video yourself and use the file."
+_LOGIN = re.compile(r"cookies|log ?in|sign in|private|members|registered|not authorized|confirm your age", re.I)
+_OFFLINE = re.compile(r"resolve|getaddrinfo|nodename|timed out|unreachable|refused|reset by|proxy|SSL", re.I)
+
+
+def _why(log: str) -> str:
+    """What to do about a failed download, then the last words of yt-dlp without its advice about cookies."""
+    said = next((x for x in reversed(log.splitlines()) if x.startswith("ERROR")), log.strip()[-200:])
+    if "Unsupported URL" in said:
+        text = f"There is no video that splitclip can open at this link. {BY_HAND}"
+    elif _LOGIN.search(said):
+        text = f"This site wants a login, and splitclip never signs in or reads your cookies. {BY_HAND}"
+    elif _OFFLINE.search(said):
+        text = "The site did not answer. Check your internet connection and try again."
+    else:
+        text = f"The site did not give out this video. {BY_HAND}"
+    short = re.split(r"(?i)\.? (?:use --|please report|see  ?https)", said)[0]
+    return f"{text}\n{short[:200]}"
+
+
 def download(url: str, dest: Path) -> None:
     fmt = "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b"
     command = downloader()
     if not command:
         raise SplitclipError('To open links, install one more package: pip install "splitclip[download]"')
-    run(
+    done = run(
         [
             *command,
             "--ffmpeg-location",
@@ -76,8 +107,11 @@ def download(url: str, dest: Path) -> None:
             str(dest),
             "--",
             url,
-        ]
+        ],
+        check=False,
     )
+    if done.returncode:
+        raise SplitclipError(_why(done.stderr))
     if not dest.is_file():
         raise SplitclipError(f"yt-dlp finished but {dest} is missing")
 
@@ -114,12 +148,13 @@ def ingest(
     spec_path = folder / "spec.json"
     if spec_path.exists() and not force:
         raise SplitclipError(f"{spec_path} already exists. Use --force to replace it, or --id for a new folder.")
-    mark = folder / ORIGIN
+    mark, said = folder / ORIGIN, f"{origin(source)} {language} {model or '-'}"
     if is_url(source):
         video = folder / "source.mp4"
         folder.mkdir(parents=True, exist_ok=True)
         if not video.exists() or not mark.is_file() or mark.read_text().split()[:1] != [origin(source)]:
             video.unlink(missing_ok=True)
+            mark.write_text(said)  # so that a second try after an error goes on in this folder
             log("downloading")
             download(source, video)
         src = video.name
@@ -128,7 +163,7 @@ def ingest(
         src = str(video)
     info = probe(video)
     folder.mkdir(parents=True, exist_ok=True)
-    mark.write_text(f"{origin(source)} {language} {model or '-'}")
+    mark.write_text(said)
 
     transcript = None
     cues: list[srt.Cue] = []

@@ -12,7 +12,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from .errors import Cancelled, SplitclipError, not_started
@@ -32,14 +34,26 @@ class MediaInfo:
     audio: int = 0  # which audio track: the one players choose, so words and sound match
 
 
+@lru_cache
+def _usable(path: str) -> bool:
+    """Whether a program of ffmpeg starts and is not older than 7: 4.4 can't join the parts, 6.0 loses bits of sound."""
+    try:
+        said = subprocess.run([path, "-version"], capture_output=True, stdin=subprocess.DEVNULL, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    version = re.match(rb"\w+ version n?(\d+)\.", said.stdout)  # builds from git have no such number
+    return not said.returncode and (not version or int(version[1]) >= 7)
+
+
 def find_ffmpeg() -> str | None:
     """The system ffmpeg, or the one bundled with the imageio-ffmpeg package. The Windows app uses its own."""
-    if not os.environ.get(APP_ENV) and (path := shutil.which("ffmpeg")):
-        return path
+    system = None if os.environ.get(APP_ENV) else shutil.which("ffmpeg")
+    if system and _usable(system):
+        return system
     try:
         import imageio_ffmpeg
     except ImportError:
-        return None
+        return system
     try:
         return imageio_ffmpeg.get_ffmpeg_exe()
     except RuntimeError:  # there is none, or it does not start: then whoever runs it learns the reason
@@ -79,22 +93,34 @@ def check_cancelled() -> None:
         raise Cancelled("Stopped")
 
 
-def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
-    """Run a command, turning a failure into a readable error."""
+def _failed(proc: subprocess.CompletedProcess[str]) -> SplitclipError:
+    tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
+    name = proc.args[2] if proc.args[0] == sys.executable else Path(proc.args[0]).name
+    name = re.sub(r"^(ffmpeg|ffprobe)\b.*", r"\1", name)  # ours is called ffmpeg-win-x86_64-v9.0.2.exe
+    return SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
+
+
+def run(
+    cmd: list[str], cwd: Path | None = None, check: bool = True, env: dict[str, str] | None = None,
+    watch: Callable[[], None] | None = None,
+) -> subprocess.CompletedProcess[str]:  # fmt: skip
+    """Run a command, turning a failure into a readable error. `watch` is called while it runs."""
     check_cancelled()
     pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
     try:
-        process = subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd)
+        process = subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env)
     except OSError as e:
         raise not_started(Path(cmd[0]).name, e) from e
     with process as child:
         while True:
             try:
-                out, err = child.communicate(timeout=0.3 if getattr(_job, "cancel", None) else None)
+                out, err = child.communicate(timeout=0.3 if watch or getattr(_job, "cancel", None) else None)
                 break
             except subprocess.TimeoutExpired:
                 try:
                     check_cancelled()
+                    if watch:
+                        watch()
                 except Cancelled:
                     child.kill()
                     child.communicate()
@@ -104,9 +130,7 @@ def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subproce
                 raise
     proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
     if check and proc.returncode != 0:
-        tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
-        name = cmd[2] if cmd[0] == sys.executable else Path(cmd[0]).name
-        raise SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
+        raise _failed(proc)
     return proc
 
 
@@ -151,7 +175,10 @@ def _pair(text: str) -> tuple[int, int]:
 def _probe_with_ffmpeg(path: Path) -> MediaInfo:
     """Read `ffmpeg -i` output, for machines without ffprobe."""
     cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path)]
-    text = run(cmd, check=False).stderr  # without an output file it always says that it failed
+    proc = run(cmd, check=False)  # without an output file it always says that it failed
+    if "Input #0" not in proc.stderr:  # damaged, or something else than a video
+        raise _failed(proc)
+    text = proc.stderr
     streams = [line for line in text.splitlines() if re.match(r"\s*Stream #", line)]
     videos = [s for s in streams if ": Video:" in s]
     # Cover art is listed as a video stream too.
@@ -174,13 +201,14 @@ def _probe_with_ffmpeg(path: Path) -> MediaInfo:
 def probe(path: Path) -> MediaInfo:
     if not path.is_file():
         raise SplitclipError(f"Video not found: {path}")
-    if os.environ.get(APP_ENV) or not shutil.which("ffprobe"):
+    tool = None if os.environ.get(APP_ENV) else shutil.which("ffprobe")
+    if not tool or not _usable(tool):
         return _probe_with_ffmpeg(path)
     entries = (
         "format=duration:stream=codec_type,width,height,sample_aspect_ratio,color_transfer"
         ":stream_disposition=attached_pic,default:stream_side_data=rotation"
     )
-    out = run([require("ffprobe"), "-v", "error", "-show_entries", entries, "-of", "json", str(path.resolve())]).stdout
+    out = run([tool, "-v", "error", "-show_entries", entries, "-of", "json", str(path.resolve())]).stdout
     data = json.loads(out)
     streams = data.get("streams", [])
     videos = [s for s in streams if s.get("codec_type") == "video"]
@@ -262,20 +290,69 @@ def upright(info: MediaInfo, work: Path) -> list[str]:
     return [*steps, "setsar=1"]
 
 
+def read_from(video: Path, at: float) -> list[str | Path]:
+    """Input for ffmpeg in which `at` is second 0, for the filters of `on_screen`.
+
+    Close to the start it reads the file from its beginning and only moves the times: versions before 9 hand over
+    nothing at all when they look for a place before the first picture, as they do for `-ss 0` in some .mkv files.
+    """
+    where = ["-itsoffset", f"{-at:.6f}"] if at < 0.5 else ["-noaccurate_seek", "-ss", f"{at:.6f}"]
+    return [*where, "-i", video.resolve()]
+
+
+def sound_missing(video: Path, info: MediaInfo, at: float, by: float) -> bool:
+    """Whether ffmpeg, when it enters the video at `at`, finds the first sound only after `by`.
+
+    It enters a .mkv file where the picture is. Some recorders write few pictures, long after the sound that belongs
+    to them, and then that sound is already past. Reading the file from its beginning finds it.
+    """
+    if at < 0.5 or not info.has_audio:
+        return False
+    cmd = [require("ffmpeg"), "-nostdin", "-v", "error", *map(str, read_from(video, at)), "-map", f"0:a:{info.audio}"]
+    out = run([*cmd, "-frames:a", "1", "-c", "copy", "-f", "framecrc", "-"], check=False).stdout
+    step, first = re.search(r"#tb 0: (\d+)/(\d+)", out), re.search(r"^0,[^,]*,\s*(-?\d+)", out, re.MULTILINE)
+    return not step or not first or int(first[1]) * int(step[1]) / int(step[2]) > by - at + 0.05
+
+
+def in_step(video: Path, other: str) -> list[str]:
+    """One more output for ffmpeg, which does nothing but use the stream `other`.
+
+    In .ts files it counts the time from the first of the streams in use, and picture and sound start up to a second
+    apart. So a command for one of them has to use the other one too.
+    """
+    ts = video.suffix.lower() in (".ts", ".mts", ".m2ts")
+    return ["-map", f"0:{other}", "-c", "copy", "-f", "null", "-"] if ts else []
+
+
+def on_screen(start: float, end: float, last_try: bool = True) -> str:
+    """Filters that show from `start` on, at every 1/30 s, what a player shows. The input comes from `read_from`.
+
+    Some recordings store a picture only when it changes, minutes after the one before. When ffmpeg enters a video,
+    it reads from the last whole picture before that point and throws away what comes before it. `read_from` asks for
+    that too, with times below 0, so here a picture stays until the next, or for ever if there is none.
+
+    In a few files ffmpeg enters too late and has only what comes after `start`. Then there is no picture at all, so
+    that the caller can go back further, but in the `last_try` the first one is shown early.
+    """
+    known = "" if last_try else f"trim=end={end:.6f},select='if(n,ld(0),st(0,lte(t,{start + 0.02:.3f})))',"
+    hold = "fps=30:eof_action=pass,tpad=stop=-1:stop_mode=clone"
+    return f"{hold},{known}fps=30:start_time=0,trim=start={start:.6f}:end={end:.6f}"
+
+
 def grab_frame(video: Path, at: float, out: Path, quality: int = 2, info: MediaInfo | None = None) -> None:
     """Save the picture on screen at `at`, or the last one if the picture ends before that."""
     info, error = info or probe(video), None
+    out.unlink(missing_ok=True)  # an old picture there would look like a success
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
-        look = ",".join(upright(info, Path(tmp)))
-        # Starting a little early finds a frame that is still on screen when the next one comes late.
-        # Some recordings can only be entered every ten seconds or so, hence the second try.
-        for back in dict.fromkeys(min(at, seconds) for seconds in (2.0, 15.0, 120.0)):
-            chain = f"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration=130,trim=start={back:.3f},{look}"
+        look, sound = ",".join(upright(info, Path(tmp))), in_step(video, f"a:{info.audio}?")
+        tries = list(dict.fromkeys(min(at, seconds) for seconds in (2.0, 15.0, 120.0, 1200.0)))
+        for back in tries:
+            chain = f"{on_screen(back, back + 0.5, back == tries[-1])},{look}"
             try:
                 ffmpeg(
-                    "-ss", f"{at - back:.3f}", "-t", f"{back + 0.5:.3f}", "-i", video.resolve(),
-                    "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
-                    "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(), cwd=Path(tmp),
+                    *read_from(video, at - back), "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
+                    "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(),
+                    *(["-frames:a", "1", *sound] if sound else []), cwd=Path(tmp),
                 )  # fmt: skip
             except Cancelled:
                 raise

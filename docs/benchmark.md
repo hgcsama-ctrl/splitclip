@@ -53,6 +53,23 @@ Every model picked the same joke, which is the only one in the video. The rest d
 - **Haiku 5.5** cut well, but both times turned "show me my game" into "show me your game".
 - **GPT-6-Luna** is not reliable at this. Three of its five clips with 0.3 lost the punchline, and two of those also showed the wrong part of the picture. Since 0.3.2 splitclip refuses or reports the most common causes, but Luna did not always fix them.
 
+## Longer videos in version 0.6
+
+In 0.5, two clips joined from several places of a stream came out with half a face or mostly black bars, and the check picture showed it in neither case. Since 0.6 every part can have its own boxes, `brief --from --to` draws the ruler picture of just that part, and the check picture shows every part and every gold line. We made both clips again by the skill text, and counted what an agent reads. A picture costs about width x height / 750 tokens in Claude.
+
+| | 6 minute video, 5 parts | 46 minute video, 9 parts |
+| --- | --- | --- |
+| 0.5, text until the first clip | 7,800 characters, clip not usable | 32,200 characters, one wrong part unnoticed |
+| 0.6, text until the first clip | 11,100 characters | 34,500 characters |
+| 0.6, text with one correction | 14,600 characters | 35,800 characters |
+| Check picture, 0.5 | 690 tokens | 690 tokens |
+| Check picture, 0.6 | 460 tokens | 920 tokens |
+| Ruler pictures, 0.6 | 860 tokens for each part looked at | 860 tokens for each part looked at |
+
+In 0.5, repairing the first clip took reading and editing `cut.json` and the page about the spec, another 8,800 characters. The tables above were not repeated with 0.6. For a short video nothing changed except about 100 more tokens of instructions.
+
+`cut` also reports when the camera box suddenly holds another picture, because the stream enlarged the camera or cut away from it. In 1,050 seconds from thirteen videos of one streamer it reported 25 moments. 22 were real changes, one was a fade from black, one an effect of the video editor, and one a false alarm, where he moved fast in a dark room. In a dark room it can also miss a change.
+
 ## Limits
 
 Two or three runs per row show the direction, not a precise average. It is one short video, and an AI (Claude) compared the clips, not viewers. Longer videos save more, because `brief` prints an overview first: for a 59 minute talk, the first page was 12 KB and the full subtitle file 113 KB. Choosing a moment in it takes a few more pages.

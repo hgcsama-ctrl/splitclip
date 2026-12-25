@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -11,8 +12,20 @@ from pathlib import Path
 
 import pytest
 
-from splitclip import media, speech, srt
-from splitclip.app import KEY_HEADER, Server, _first_words, build_spec
+from splitclip import __version__, media, speech, srt
+from splitclip.app import (
+    HOME_ENV,
+    KEY_HEADER,
+    MIRROR,
+    RUNNING,
+    Server,
+    _already_open,
+    _ask,
+    _first_words,
+    _replace,
+    build_spec,
+    serve,
+)  # fmt: skip
 from splitclip.errors import SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
@@ -125,8 +138,29 @@ def test_a_program_that_cannot_start_says_why(monkeypatch, tmp_path):
         speech._faster_whisper(tmp_path / "a.wav", "small", "auto", print)
 
 
+@pytest.mark.parametrize(
+    ("said", "usable"),
+    [
+        (b"ffmpeg version 4.4.2-0ubuntu0.22.04.1 Copyright (c)", False),
+        (b"ffmpeg version 6.0 Copyright (c)", False),
+        (b"ffprobe version n7.1 Copyright (c)", True),
+        (b"ffmpeg version N-117-g0123456789 Copyright (c)", True),
+        (None, False),
+    ],
+)
+def test_an_ffmpeg_that_is_too_old_is_left_alone(monkeypatch, said, usable):
+    def run(cmd, **k):
+        if said is None:
+            raise OSError("Library not loaded")
+        return media.subprocess.CompletedProcess(cmd, 0, said, b"")
+
+    monkeypatch.setattr(media.subprocess, "run", run)
+    assert media._usable.__wrapped__("/usr/bin/ffmpeg") is usable
+
+
 def test_the_windows_app_brings_its_own_tools(monkeypatch):
     monkeypatch.setattr(media.shutil, "which", lambda name, path=None: None if path else f"/system/{name}")
+    monkeypatch.setattr(media, "_usable", lambda path: True)
     assert media.find_ffmpeg() == "/system/ffmpeg"
     assert media.downloader() == ["/system/yt-dlp"]
     monkeypatch.setenv(media.APP_ENV, "1")
@@ -412,20 +446,148 @@ def test_a_failed_job_leaves_the_old_files_alone(client, silent, monkeypatch):
         time.sleep(0.1)
     assert client.json(f"/api/job/{silent}")["error"] == "no space left"
     assert before and before == {f: f.read_bytes() for f in (folder / "out").iterdir()}
-    assert not (folder / "out.new").exists()
+    assert not list(folder.glob("out.new*"))
 
 
-@pytest.mark.ffmpeg
-def test_new_subtitles_do_not_replace_what_was_typed_meanwhile(client, silent, monkeypatch):
-    go = threading.Event()
-    heard = [srt.Cue(1.0, 2.0, ("heard",))]
-    monkeypatch.setattr("splitclip.speech.transcribe", lambda *a, **k: go.wait(20) and heard)
-    client.json(f"/api/project/{silent}/transcribe", {})
-    client.json(f"/api/project/{silent}/save", {"base": {}, "cues": [CUE]})
-    go.set()
-    result = client.finish(silent)
-    assert result["saved"] is False and result["cues"][0]["text"] == "heard"
-    assert client.json(f"/api/project/{silent}")["cues"][0]["text"] == "mine"
+class Listener:
+    """Stands in for speech.transcribe: says one line a second, and waits before each piece."""
+
+    def __init__(self, *pieces):
+        self.pieces, self.asked, self.go = pieces, [], threading.Semaphore(0)
+
+    def __call__(self, video, language="auto", log=print, start=0.0, end=None, on_cues=None, endpoint=""):
+        self.asked.append((start, end, endpoint))
+        cues = []
+        for until in (*(p for p in self.pieces if start < p < (end or 1e9)), end or 100.0):
+            while not self.go.acquire(timeout=0.02):
+                media.check_cancelled()
+            at = cues[-1].end if cues else start
+            while at < min(until, 100.0):
+                cues.append(srt.Cue(at, min(at + 1, until), (f"line {at:g}",)))
+                at += 1
+            on_cues(list(cues), until)
+            log(f"listening {100 * (until - start) / ((end or 100.0) - start):.0f}%")
+        return cues
+
+
+@pytest.fixture
+def listener(monkeypatch):
+    listener = Listener(10.0, 20.0)
+    monkeypatch.setattr("splitclip.speech.transcribe", listener)
+    return listener
+
+
+@pytest.fixture
+def talk(client):
+    """A project with 100 seconds to listen to. The video itself is never opened."""
+    folder = client.server.studio.new_folder("talk")
+    segments = [{"start": 40.0, "end": 44.0}]
+    client.server.studio.save({"id": "talk", "name": "t", "video": str(folder / "v.mp4"), "duration": 100.0,
+                               "cues": [], "segments": segments, "formats": ["9:16"], "has_audio": True})  # fmt: skip
+    return "/api/project/talk"
+
+
+def until(what):
+    for _ in range(200):
+        if value := what():
+            return value
+        time.sleep(0.02)
+    raise AssertionError("it never happened")
+
+
+def test_lines_come_while_listening_and_stay_after_a_stop(client, talk, listener):
+    run = client.json(f"{talk}/transcribe", {"by": "a"})["run"]
+    assert client.json("/api/job/talk?seen=0")["rows"] == []
+    listener.go.release()
+    rows = until(lambda: client.json("/api/job/talk?seen=0")["rows"])
+    assert [r["text"] for r in rows] == [f"line {i}" for i in range(10)]
+    assert len(client.json("/api/job/talk?seen=7")["rows"]) == 3 and client.json("/api/job/talk")["rows"] == []
+    saved = client.json(talk)
+    assert (len(saved["cues"]), saved["heard"], saved["seen"]) == (10, [[0.0, 10.0]], {run: 10})
+
+    client.json("/api/job/talk/cancel", {})
+    assert until(lambda: client.json("/api/job/talk")["state"] == "cancelled")
+    assert len(client.json(talk)["cues"]) == 10
+    # The next time it goes on from there.
+    client.json(f"{talk}/transcribe", {"by": "a"})
+    listener.go.release(9)
+    client.finish("talk")
+    assert listener.asked == [(0.0, None, ""), (10.0, None, "")]
+    saved = client.json(talk)
+    assert [c["text"] for c in saved["cues"]] == [f"line {i}" for i in range(100)]
+    assert saved["heard"] == [[0.0, 100.0]]
+    assert client.fails(f"{talk}/transcribe", {}) == 400  # nothing is left
+
+
+def test_words_changed_while_listening_are_kept(client, talk, listener):
+    run = client.json(f"{talk}/transcribe", {"by": "a"})["run"]
+    listener.go.release()
+    rows = until(lambda: client.json("/api/job/talk?seen=0")["rows"])
+    listener.go.release()
+    until(lambda: len(client.json(talk)["cues"]) == 20)
+    # This page has seen the first ten lines only. It changed one of them and took another one out.
+    mine = [rows[0] | {"text": "mine"}, *rows[2:]]
+    client.json(f"{talk}/save", {"by": "a", "base": {}, "cues": mine, "seen": {run: 10}})
+    assert client.fails(f"{talk}/save", {"by": "b", "base": {}, "cues": [], "seen": {}}) == 409  # an older tab
+    listener.go.release()
+    client.finish("talk")
+    texts = [c["text"] for c in client.json(talk)["cues"]]
+    assert texts == ["mine", *(f"line {i}" for i in range(2, 100))]
+    client.json(f"{talk}/save", {"by": "a", "cues": mine, "seen": {run: 100}})
+    assert len(client.json(talk)["cues"]) == 9  # a page that knows them all may take lines out
+
+
+def test_going_back_while_listening_stops_new_lines(client, talk, listener):
+    run = client.json(f"{talk}/transcribe", {"by": "a"})["run"]
+    listener.go.release()
+    until(lambda: client.json(talk)["cues"])
+    client.json(f"{talk}/save", {"by": "a", "cues": [CUE], "heard": [], "seen": {run: 1e9}})
+    listener.go.release(9)
+    client.finish("talk")
+    saved = client.json(talk)
+    assert (saved["cues"], saved["heard"]) == ([CUE], [])
+
+
+def test_only_the_chosen_part_is_listened_to(client, talk, listener):
+    client.json(f"{talk}/transcribe", {"parts": [[40, 44], [47.5, 50]], "mirror": True})
+    listener.go.release(9)
+    assert client.finish("talk") == 18
+    assert listener.asked == [(35.0, 55.0, MIRROR)]
+    saved = client.json(talk)
+    # The first and the last sentence may have been cut through, so they wait for another time.
+    assert (saved["cues"][0]["start"], saved["cues"][-1]["end"], saved["heard"]) == (36.0, 54.0, [[36.0, 54.0]])
+    client.json(f"{talk}/transcribe", {"parts": [[56, 57]]})
+    listener.go.release(9)
+    client.finish("talk")
+    client.json(f"{talk}/transcribe", {})
+    listener.go.release(20)
+    client.finish("talk")
+    assert [a[:2] for a in listener.asked[1:]] == [(54.0, 62.0), (0.0, 36.0), (61.0, None)]
+    saved = client.json(talk)
+    assert [c["start"] for c in saved["cues"]] == [float(i) for i in range(100)]
+    assert saved["heard"] == [[0.0, 100.0]]
+
+
+def test_a_second_start_opens_the_editor_that_is_running(tmp_path, monkeypatch):
+    opened, told = [], []
+    monkeypatch.setenv(HOME_ENV, str(tmp_path))
+    monkeypatch.setattr("webbrowser.open", opened.append)
+    first = threading.Thread(target=serve, kwargs={"announce": lambda *a: told.append(a), "idle": 0.05}, daemon=True)
+    first.start()
+    until(lambda: opened)
+    note = tmp_path / RUNNING
+    assert os.name == "nt" or note.stat().st_mode & 0o077 == 0  # it holds the key
+    serve(announce=lambda *a: told.append(a))
+    assert opened == [told[0][0]] * 2 and [new for _, new in told] == [True, False]
+    first.join(timeout=15)
+    assert not first.is_alive() and not note.exists()
+    # An address that nobody answers any more is ignored.
+    note.write_text(json.dumps({"url": told[0][0], "version": __version__}))
+    again = threading.Thread(target=serve, kwargs={"announce": lambda *a: told.append(a), "idle": 0.02}, daemon=True)
+    again.start()
+    until(lambda: len(opened) == 3)
+    assert told[-1][1] is True
+    again.join(timeout=15)
 
 
 @pytest.mark.ffmpeg
@@ -460,3 +622,65 @@ def test_agent_guide_installs(tmp_path):
     paths = install_skill(skill_text(), tmp_path)
     assert len(paths) == 2
     assert all(p.read_text(encoding="utf-8").startswith("---\nname: splitclip\n") for p in paths)
+
+
+def test_a_tab_with_old_lines_cannot_start_to_listen(client, talk, listener):
+    """It would take over the newest revisions, and save its old lines on top of the new ones."""
+    old = client.json(f"{talk}/save", {"by": "a", "base": {}, "segments": [{"start": 1, "end": 9}]})["revs"]
+    mine = {"cues": [{"start": 2, "end": 3, "text": "by hand"}], "heard": [[0, 5]]}
+    client.json(f"{talk}/save", {"by": "b", "base": old, **mine})
+    assert client.fails(f"{talk}/transcribe", {"by": "a", "base": old}) == 409
+    assert "speech" not in [job["kind"] for job in client.server.studio.jobs.values()]
+
+
+def test_lines_that_are_there_already_are_not_added_again(client, talk, listener):
+    """Version 0.5 can listen to all of a project from 0.6 without noting it."""
+    lines = [{"start": float(at), "end": at + 1.0, "text": f"line {at}"} for at in range(100)]
+    client.json(f"{talk}/save", {"cues": lines, "heard": [[5, 19]]})
+    listener.go.release(9)
+    client.json(f"{talk}/transcribe", {})
+    until(lambda: client.json("/api/job/talk")["state"] == "done")
+    assert len(client.json(talk)["cues"]) == 100
+
+
+def test_a_file_that_is_still_open_is_replaced_a_little_later(tmp_path, monkeypatch):
+    (tmp_path / "new").write_text("new")
+    tries, waited, replace = [], [], Path.replace
+
+    def refuse(self, to):
+        tries.append(to)
+        if len(tries) < limit:
+            raise PermissionError(13, "Access is denied")
+        return replace(self, to)
+
+    monkeypatch.setattr(Path, "replace", refuse)
+    monkeypatch.setattr("splitclip.app.time.sleep", waited.append)
+    limit = 4
+    _replace(tmp_path / "new", tmp_path / "old.mp4")
+    assert (tmp_path / "old.mp4").read_text() == "new" and len(waited) == 3
+    limit = 1000
+    with pytest.raises(SplitclipError, match=r"old\.mp4 is open in another program"):
+        _replace(tmp_path / "old.mp4", tmp_path / "old.mp4")
+    assert sum(waited) < 40
+
+
+@pytest.mark.parametrize("answer", [b"SSH-2.0-OpenSSH_9.9\r\n", b"HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n{"])
+def test_another_program_on_the_old_port_does_not_matter(tmp_path, answer):
+    with socket.create_server(("127.0.0.1", 0)) as other:
+
+        def talk():
+            with other.accept()[0] as line:
+                line.recv(1000)
+                line.sendall(answer)
+
+        threading.Thread(target=talk, daemon=True).start()
+        url = f"http://127.0.0.1:{other.getsockname()[1]}/#key=k"
+        (tmp_path / RUNNING).write_text(json.dumps({"url": url, "version": __version__}))
+        assert _already_open(tmp_path) == ""
+
+
+def test_a_second_start_says_why_a_file_cannot_be_opened(client, tmp_path):
+    (tmp_path / "bad.mp4").write_bytes(b"only words" * 100)
+    address, key = client.server.url.split("/#key=")
+    with pytest.raises(SplitclipError, match="failed with exit code"):
+        _ask(address, key, "/api/open", {"path": str(tmp_path / "bad.mp4")})

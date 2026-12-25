@@ -7,9 +7,8 @@ splitclip runs on your computer. It has no account, no server of its own, no ana
 **When it goes online:**
 
 - To install: your package manager downloads splitclip and the packages it needs from PyPI.
-- The first time it listens to a video: it downloads the speech model (the Windows app already contains it) from Hugging Face, or from another address if you set one in `HF_ENDPOINT`.
+- The first time it listens to a video: it downloads the speech model (the Windows app already contains it) from Hugging Face, or from another address if you set one in `HF_ENDPOINT`, or from hf-mirror.com, which is run by somebody else, if you press “Try the mirror site” after a failed download.
 - When you give it a link: it asks that website for the video.
-
 - When you press "Stuck?" and choose GitHub: the report you see on the page is put into the address of the form, so GitHub receives it when the page opens. It holds the version, your system and the last error, without file names or subtitles, and you can change it first. Nothing is posted until you press the button there.
 
 These sites receive what every download sends, such as your IP address. splitclip does not send them your video files.

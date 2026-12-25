@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "splitclip",
   "name": "splitclip",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Turn long videos into short clips with bilingual subtitles, in an editor on your own computer or with a coding agent.",
   "author": { "name": "hgcsama-ctrl", "url": "https://github.com/hgcsama-ctrl" },
   "repository": "https://github.com/hgcsama-ctrl/splitclip",

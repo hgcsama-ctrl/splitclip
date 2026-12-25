@@ -15,8 +15,9 @@ splitclip：把长视频剪成带双语字幕的短视频
 - 不想用了：删掉这个文件夹就行，它没有往系统里装东西。
 - Windows 说「智能应用控制」拦住了，而且没有运行按钮：右键下载来的压缩包，点「属性」，勾上「解除锁定」，再重新解压一遍。
   还是不行，说明这台电脑只让运行它信任的程序，换一台电脑试试。
-- 卡住了：点编辑器右上角的「卡住了？」，把里面的文字发给作者。编辑器打不开的话，直接到这里说一声，中文就行，
-  最好附上黑色窗口的截图：https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml
+- 卡住了：点编辑器右上角的「卡住了？」，把里面的文字发给作者。编辑器打不开的话，到 B 站视频的评论区说一声，
+  写上黑色窗口里最后几行字，不用注册 GitHub：https://www.bilibili.com/video/BV18MSYzSEx2/
+  有 GitHub 账号的，也可以在这里说：https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml
 
 需要 64 位的 Windows 10 或 11，普通的英特尔或 AMD 处理器。
 

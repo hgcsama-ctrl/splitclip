@@ -4,7 +4,7 @@
 
 English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/README.zh-CN.md)
 
-**[⬇ Download for Windows](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)** (about 590 MB, unzip and double-click) · [Mac and Linux](#mac-and-linux) · [Use it with a coding agent](#use-it-with-a-coding-agent)
+**[⬇ Download for Windows](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)** (about 560 MB, unzip and double-click) · [Mac and Linux](#mac-and-linux) · [Use it with a coding agent](#use-it-with-a-coding-agent)
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/before-after.gif" width="820" alt="On the left the wide original with boxes around the camera and the screen, on the right the finished vertical clip with Chinese and English subtitles">
 
@@ -38,7 +38,7 @@ If you see "Windows protected your PC", choose **More info**, then **Run anyway*
    uvx --python 3.12 "splitclip[all]"
    ```
 
-The editor opens in your browser. Keep the terminal open while you work; press Ctrl+C there to stop. The first automatic subtitles download a speech model of about 500 MB. After that it works offline.
+The first start downloads about 120 MB. Then the editor opens in your browser. Keep the terminal open while you work; press Ctrl+C there to stop. **Next time, run the command from step 2 again.** The first automatic subtitles download a speech model of about 500 MB. After that it works offline.
 
 - To update, run `uvx --python 3.12 "splitclip[all]@latest"` once.
 - You don't need to install ffmpeg. On Linux, add a Chinese font: `sudo apt install fonts-noto-cjk`.
@@ -56,19 +56,20 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 | Smart App Control in Windows blocks it, with no button to run it | Right-click the zip you downloaded, choose Properties, tick Unblock and unzip it again. If that doesn't help, this computer only runs programs it knows: try another one. |
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
 | No page opens | Copy the address after "splitclip is open at" from the terminal, or the black window, into your browser. |
-| The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
-| Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
+| The speech model doesn't download | If huggingface.co is blocked for you, press “Try the mirror site” beside the error. It downloads from hf-mirror.com, which is run by somebody else. For another address, set the environment variable `HF_ENDPOINT` before you start splitclip. |
+| Subtitles are full of mistakes | If only a few words are wrong, press "Correct them for me" in step 2 and let an AI correct them all at once. If whole sentences are wrong, open "More" in step 2, choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
+| You want to remove it from a Mac | Save your finished clips somewhere else and delete the `splitclip` folder in your home folder. Run `uv cache clean` to delete the program, and delete `~/.cache/huggingface`, the speech model. The last two also affect other tools that use uv or Hugging Face. |
 | Anything else | Press "Stuck?" at the top of the editor and send the text to the author. If the editor doesn't open, [tell us here](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml). |
 
 </details>
 
 ## What it does
 
-- **Automatic subtitles** in the language spoken, made on your machine.
+- **Automatic subtitles** in the language spoken, made on your machine. Lines appear while it listens. For a long video, pick a part first and listen to just that.
 - **Two languages, laid out properly.** Main line and translation, colour emphasis. Long lines shrink, then wrap.
-- **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut.
-- **Camera above, screen below** for streams and tutorials, or the whole picture for anything else.
+- **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut. It can correct misheard words too.
+- **Three ways to place the picture**: the camera above and the screen below, for streams and tutorials; the whole picture; or one part of it shown large, such as one person. When the picture changes halfway, the boxes can change with it.
 - **One edit, every shape.** Export for several platforms at once.
 - **Go on in another editor.** Export the clip without subtitles plus one `.srt` for each language, for CapCut, Jianying or Premiere.
 - **Checks its own work.** Every export is searched for black frames, frozen picture, silence, wrong loudness and overlapping subtitles.
@@ -87,7 +88,7 @@ Runs on macOS, Windows and Linux with Python 3.10 or newer. It makes the files; 
 Works with Claude Code, Codex, Gemini CLI, Cursor, OpenCode and other agents that read skills, including when you run them from a tool such as T3 Code. Install the skill once:
 
 ```bash
-npx skills add hgcsama-ctrl/splitclip
+npx skills add hgcsama-ctrl/splitclip -g
 ```
 
 Without Node, this does the same:
@@ -106,6 +107,8 @@ codex plugin add splitclip@splitclip
 Codex asks for permission the first time, because splitclip downloads about 600 MB, most of it the speech model.
 
 Open your agent in the folder with the video, then ask: "Make a 40 second clip with Chinese subtitles from talk.mp4, for Douyin and Bilibili."
+
+To change something yourself afterwards, open the result in the editor: `uvx --python 3.12 "splitclip[all]" clips/talk`.
 
 **It is made to use few tokens.** splitclip does the listening, cutting and checking on your computer. The agent reads a compact transcript and one or two pictures, then answers in a few lines. The same job, a 25 second clip in two shapes, before and after this was added:
 
@@ -149,6 +152,8 @@ splitclip render clips/talk/spec.json --for douyin --for bilibili
 splitclip audit out/talk-9x16.mp4
 ```
 
+If you ran `brief` on the video before, `clips/talk/spec.json` is already there: skip `ingest`.
+
 With `render --clean` you get the video without subtitles and one `.srt` for each language instead, to go on in another editor.
 
 Both write the videos, an `.srt`, a cover and a contact sheet to `out/`. Cuts land on whole frames, so subtitles stay in sync however many pieces you join. Every command takes `--json`, and `splitclip <command> --help` lists its options.
@@ -181,4 +186,4 @@ Also by the same maker: [xqcworld.com](https://xqcworld.com), an unofficial fan 
 
 ## License
 
-[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.
+[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). One table of Chinese characters comes from [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.

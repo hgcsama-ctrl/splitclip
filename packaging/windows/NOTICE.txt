@@ -47,6 +47,12 @@ except these:
   onnxruntime  MIT         lib\onnxruntime\LICENSE and ThirdPartyNotices.txt
 
 
+OpenCC - Apache License 2.0: licenses\opencc.txt
+-----------------------------------------------
+A table of traditional and simplified Chinese characters inside splitclip.
+https://github.com/BYVoid/OpenCC
+
+
 Intel OpenMP and Intel oneMKL - Intel's own terms
 -------------------------------------------------
 ctranslate2 comes with Intel's OpenMP library (lib\ctranslate2\libiomp5md.dll) and has parts of Intel's oneAPI Math

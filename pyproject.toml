@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Turn long videos into short clips with bilingual subtitles, on your own computer."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "packaging/windows/licenses/opencc.txt"]
 requires-python = ">=3.10"
 authors = [{ name = "hgcsama-ctrl" }]
 keywords = ["ffmpeg", "subtitles", "bilingual", "shorts", "tiktok", "video-editing", "whisper", "vertical-video", "video-editor", "agent-skills"]

@@ -6,9 +6,10 @@ ffmpeg build works, including Homebrew's default one, which ships without libass
 
 from __future__ import annotations
 
+import math
 import re
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from . import fonts
 from .errors import SplitclipError
@@ -19,16 +20,29 @@ COLOURS = {"normal": (255, 255, 255), "gold": (255, 224, 92), "red": (255, 92, 9
 TRANSLATION = (160, 170, 188)
 MARGIN = 45
 SMALLEST = 18
-# A Latin word stays whole; any other character may start a new line.
-_TOKENS = re.compile(r"[!-~\u00a1-\u024f]+\s*|\s+|.", re.S)
+# A word stays whole in writing with spaces, from Latin to Korean, and so does a number with its unit, like 128块.
+# Any other character may start a new line.
+_LETTER = r"[!-~\u00a1-\u058f\u1e00-\u1fff\u2018-\u201d\uac00-\ud7a3]"
+_TOKENS = re.compile(
+    rf"{_LETTER}*[0-9][\u4e00-\u9fff]\s*|{_LETTER}+\s*|[零〇一二两三四五六七八九十百千万亿]{{2,}}|\s+|.", re.S
+)
 _NO_LINE_START = set("，。！？、；：”’）》」』…,.!?;:)")
+_ACCENTED = re.compile(r".[\u0300-\u036f]*", re.S)
+
+
+def _parts(text: str, font: ImageFont.FreeTypeFont, width: int) -> list[str]:
+    """What stays together in a row: words, but only letters of a word that is wider than the row, like NOOOO."""
+    words = _TOKENS.findall(text)
+    return [x for w in words for x in (_ACCENTED.findall(w) if font.getlength(w.rstrip()) > width else [w])]
 
 
 def wrap(text: str, size: int, width: int, face: fonts.Face | None = None) -> list[str]:
     font = fonts.load(size, face)
     lines, line = [], ""
-    for token in _TOKENS.findall(text):
-        if line and token[0] not in _NO_LINE_START and font.getlength((line + token).rstrip()) > width:
+    for token in _parts(text, font, width):
+        # One or two marks may stick out at the end of a row, but not twenty of them.
+        room = width + 2 * size if token[0] in _NO_LINE_START else width
+        if line and font.getlength((line + token).rstrip()) > room:
             lines.append(line.rstrip())
             line = ""
         line += token
@@ -40,15 +54,34 @@ def fit(text: str, width: int, size: int, smallest: int, face: fonts.Face | None
     for s in range(size, smallest - 1, -1):
         if fonts.load(s, face).getlength(text) <= width:
             return s, [text]
-    return smallest, wrap(text, smallest, width, face)
+    font, rows = fonts.load(smallest, face), wrap(text, smallest, width, face)
+    if len(rows) == 2:
+        even = halves(text, smallest, width, face, _parts(text, font, width))
+        if max(map(font.getlength, even)) <= width + 2 * smallest:  # not so after a long row of marks
+            rows = even
+    return smallest, rows
 
 
-def halves(text: str, size: int, face: fonts.Face | None = None) -> list[str]:
-    """Break a line in two rows that are as even as possible."""
-    font, tokens = fonts.load(size, face), _TOKENS.findall(text)
-    cuts = [i for i in range(1, len(tokens)) if tokens[i][0] not in _NO_LINE_START]
-    rows = [("".join(tokens[:i]).rstrip(), "".join(tokens[i:]).strip()) for i in cuts]
-    return list(min(rows, key=lambda r: max(map(font.getlength, r)), default=(text,)))
+def halves(
+    text: str, size: int, width: int, face: fonts.Face | None = None, tokens: list[str] | None = None
+) -> list[str]:
+    """Break a line in two rows: after a punctuation mark or as evenly as possible.
+
+    The mark wins if both rows fit and the longer one is less than 1.5 times as wide as in the even version.
+    """
+    font, tokens = fonts.load(size, face), tokens or _TOKENS.findall(text)
+    best, least = [text], math.inf
+    for i in range(1, len(tokens)):
+        if tokens[i][0] in _NO_LINE_START:
+            continue
+        rows = ["".join(tokens[:i]).rstrip(), "".join(tokens[i:]).strip()]
+        longest = max(map(font.getlength, rows))
+        # Many people write Chinese subtitles with a space in place of a comma.
+        if longest <= width and (tokens[i - 1].isspace() or rows[0][-1:] in _NO_LINE_START):
+            longest /= 1.5
+        if longest < least:
+            best, least = rows, longest
+    return best
 
 
 def subtitle(sub: Sub, width: int, height: int, outline: bool = False, scale: float = 1.0) -> Image.Image:
@@ -74,7 +107,7 @@ def subtitle(sub: Sub, width: int, height: int, outline: bool = False, scale: fl
         if big:
             size, lines = biggest, [main]
             if fonts.load(size, face).getlength(main) > inner:
-                lines = halves(main, size, face)
+                lines = halves(main, size, inner, face)
         else:
             size, lines = fit(main, inner, biggest, min(biggest, 36), face)
         small, small_lines = (0, [])

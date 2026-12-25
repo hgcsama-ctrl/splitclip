@@ -42,6 +42,46 @@ def test_a_cut_shows_what_was_on_screen_not_what_comes_next(tmp_path):
     assert pixel(tmp_path / "f.jpg")[0] > 150
 
 
+@pytest.mark.parametrize("kind", ["mp4", "mkv"])
+@pytest.mark.parametrize("gap", [3, 14, 40, 200])
+def test_a_slide_stays_until_the_next_one(tmp_path, gap, kind):
+    """A recording that stores a few frames when the slide changes, and then none for up to minutes."""
+    video, still = tmp_path / f"slides.{kind}", tmp_path / "f.jpg"
+    # The mp4 has a whole picture at each change. ffmpeg then enters it too late, at the next slide.
+    whole = ["-force_key_frames", f"expr:gte(t,n_forced*{gap})"] if kind == "mp4" else []
+    slides = f"color=red:s=320x180:r=10:d={3 * gap},hue=h='120*floor(t/{gap})',select='lt(mod(t,{gap}),0.35)'"
+    ffmpeg("-f", "lavfi", "-i", slides, "-f", "lavfi", "-i", f"sine=d={3 * gap}", "-fps_mode", "vfr",
+           "-c:v", "libx264", *whole, "-c:a", "aac", video)  # fmt: skip
+    for slide in range(3):
+        at = round(gap * (slide + 0.7), 1)
+        grab_frame(video, at, still)
+        for picture in (still, clip(video, at, at + 0.2, tmp_path / "out").cover):
+            shown = pixel(picture)
+            assert shown.index(max(shown)) == slide  # red, green, blue
+
+
+def test_a_still_from_a_recording_that_is_hard_to_enter(tmp_path):
+    """A whole picture only every eight seconds, and no index: a search ends after the last one."""
+    video, still = tmp_path / "long.ts", tmp_path / "f.jpg"
+    ffmpeg("-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=30,format=yuv420p,geq=lum='40+6*floor(T)':cb=128:cr=128",
+           "-c:v", "libx264", "-g", "200", "-sc_threshold", "0", video)  # fmt: skip
+    seen = []
+    for at in (3.5, 13.5, 21.5, 28.5):  # one after the other into the same file
+        grab_frame(video, at, still)
+        seen.append(pixel(still)[0])
+    steps = [b - a for a, b in zip(seen, seen[1:], strict=False)]
+    assert steps == pytest.approx([60 * 1.16, 48 * 1.16, 42 * 1.16], abs=4)
+
+
+def test_a_still_from_before_the_first_picture(tmp_path):
+    video, still = tmp_path / "late.mkv", tmp_path / "f.jpg"
+    ffmpeg("-f", "lavfi", "-i", "sine=d=6", "-itsoffset", "4", "-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=2",
+           "-c:v", "libx264", "-c:a", "aac", video)  # fmt: skip
+    for at in (0.5, 3):
+        grab_frame(video, at, still)
+        assert pixel(still)[0] > 150
+
+
 def beats(video, tmp_path):
     """When the picture flashes and when the sound beeps, in frames of 1/30 s."""
     raw, wav = tmp_path / "v.raw", tmp_path / "a.raw"

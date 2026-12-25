@@ -13,9 +13,9 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import fonts, overlay, srt
-from .errors import SplitclipError
+from .errors import Cancelled, SplitclipError
 from .formats import SIZES
-from .media import MediaInfo, ffmpeg, grab_frame, probe, require, run, upright
+from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, require, run, upright
 from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
@@ -115,7 +115,7 @@ def shown(shot: Shot, info: MediaInfo, canvas: Canvas) -> Box:
     return 0, 0, info.width, info.height
 
 
-PREROLL = 10.0
+PREROLL = (10.0, 120.0, 1200.0)  # seconds to start early. The later ones are for files that ffmpeg enters too late.
 
 
 def _subtitle_track(shot: Shot, width: int, bar: Panel, outline: bool, work: Path, name: str, scale: float) -> Path:
@@ -177,21 +177,19 @@ def close_gaps(spec: Spec) -> Spec:
 
 
 def _render_shot(
-    shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work: Path, name: str, scale: float, fades: list[str]
-) -> Path:
+    shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work: Path, name: str, scale: float, fades: list[str],
+    early: tuple[float, ...] = PREROLL,
+) -> Path:  # fmt: skip
     W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
-    # Start early, on the frame grid: in footage with uneven frames, the picture on screen at
-    # the cut can be seconds old, and its sound may not start where the picture does.
-    pre = math.floor(min(shot.start, PREROLL) * FPS) / FPS
-    inputs: list[str | Path] = [
-        "-ss",
-        f"{shot.start - pre:.6f}",
-        "-t",
-        f"{pre + shot.duration + 0.2:.6f}",
-        "-i",
-        shot.src.resolve(),
-    ]
+    # Start early, on the frame grid: in footage with uneven frames, the sound may not start where the picture does.
+    pre = math.floor(min(shot.start, early[0]) * FPS) / FPS
+    inputs: list[str | Path] = ["-noaccurate_seek", "-ss", f"{shot.start - pre:.6f}", "-i", shot.src.resolve()]
+    end, last_try = pre + shot.duration + 0.2, len(early) == 1 or shot.start <= early[0]
+    found, check = "", []
+    if not last_try:  # a second output of one tiny picture, which stops ffmpeg if there is none at the cut
+        found = ",split[main][found];[found]scale=2:2[found];[main]null"
+        check = ["-map", "[found]", "-frames:v", "1", "-f", "null", "-"]
     count = 1
 
     def add_input(*args: str | Path) -> int:
@@ -206,8 +204,7 @@ def _render_shot(
     look = f"flags=lanczos:{colours},setsar=1,{look}"
     graph = [f"color=c=black:s={W}x{H}:r={FPS}:d={dur}[bg]"]
     base = (
-        f"[0:v:{info.stream}]fps={FPS}:start_time=0,tpad=stop_mode=clone:stop_duration={dur},"
-        f"trim=start={pre:.6f},setpts=PTS-STARTPTS,{','.join(upright(info, work))}"
+        f"[0:v:{info.stream}]{on_screen(pre, end, last_try)}{found},setpts=PTS-STARTPTS,{','.join(upright(info, work))}"
     )
 
     # Two stacked panels make no sense in a wide frame, so split shots show the whole picture there.
@@ -252,7 +249,8 @@ def _render_shot(
     graph.append(f"[{last}]format=yuv420p,{BT709}[vout]")  # again, since older versions label it like [bg]
 
     if info.has_audio:
-        audio = f"[0:a:{info.audio}]aresample=48000:async=1:first_pts=0,atrim=start={pre:.6f},asetpts=PTS-STARTPTS,"
+        audio = f"[0:a:{info.audio}]atrim=0:{end:.6f},aresample=48000:async=1:first_pts=0,"
+        audio += f"atrim=start={pre:.6f},asetpts=PTS-STARTPTS,"
     else:
         audio = f"[{add_input('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]"
     # Pad then trim to the exact picture length.
@@ -261,10 +259,16 @@ def _render_shot(
 
     # This is the finished picture, but PCM audio: no AAC padding, so cuts stay in sync.
     out = work / f"{name}.mov"
-    ffmpeg(
-        *inputs, "-filter_complex", ";".join(graph), "-map", "[vout]", "-map", "[aout]",
-        "-frames:v", str(shot.frames), *H264, "-c:a", "pcm_s16le", out, cwd=work,
-    )  # fmt: skip
+    try:
+        ffmpeg(
+            "-abort_on", "empty_output_stream", *inputs, "-filter_complex", ";".join(graph),
+            "-map", "[vout]", "-map", "[aout]", "-frames:v", str(shot.frames), *H264, "-c:a", "pcm_s16le", out,
+            *check, cwd=work,
+        )  # fmt: skip
+    except SplitclipError as e:
+        if last_try or isinstance(e, Cancelled):
+            raise
+        return _render_shot(shot, info, matrix, canvas, work, name, scale, fades, early[1:])
     return out
 
 

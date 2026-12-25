@@ -290,18 +290,33 @@ def upright(info: MediaInfo, work: Path) -> list[str]:
     return [*steps, "setsar=1"]
 
 
+def on_screen(start: float, end: float, last_try: bool = True) -> str:
+    """Filters that show from `start` on, at every 1/30 s, what a player shows. The input needs `-noaccurate_seek`.
+
+    Some recordings store a picture only when it changes, minutes after the one before. When ffmpeg enters a video,
+    it reads from the last whole picture before that point and throws away what comes before it. With the option it
+    hands that over too, with times below 0, so here a picture stays until the next, or for ever if there is none.
+
+    In a few files ffmpeg enters too late and has only what comes after `start`. Then there is no picture at all, so
+    that the caller can go back further, but in the `last_try` the first one is shown early.
+    """
+    known = "" if last_try else f"trim=end={end:.6f},select='if(n,ld(0),st(0,lte(t,{start + 0.02:.3f})))',"
+    hold = "fps=30:eof_action=pass,tpad=stop=-1:stop_mode=clone"
+    return f"{hold},{known}fps=30:start_time=0,trim=start={start:.6f}:end={end:.6f}"
+
+
 def grab_frame(video: Path, at: float, out: Path, quality: int = 2, info: MediaInfo | None = None) -> None:
     """Save the picture on screen at `at`, or the last one if the picture ends before that."""
     info, error = info or probe(video), None
+    out.unlink(missing_ok=True)  # an old picture there would look like a success
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         look = ",".join(upright(info, Path(tmp)))
-        # Starting a little early finds a frame that is still on screen when the next one comes late.
-        # Some recordings can only be entered every ten seconds or so, hence the second try.
-        for back in dict.fromkeys(min(at, seconds) for seconds in (2.0, 15.0, 120.0)):
-            chain = f"fps=30:start_time=0,tpad=stop_mode=clone:stop_duration=130,trim=start={back:.3f},{look}"
+        tries = list(dict.fromkeys(min(at, seconds) for seconds in (2.0, 15.0, 120.0, 1200.0)))
+        for back in tries:
+            chain = f"{on_screen(back, back + 0.5, back == tries[-1])},{look}"
             try:
                 ffmpeg(
-                    "-ss", f"{at - back:.3f}", "-t", f"{back + 0.5:.3f}", "-i", video.resolve(),
+                    "-noaccurate_seek", "-ss", f"{at - back:.3f}", "-i", video.resolve(),
                     "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
                     "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(), cwd=Path(tmp),
                 )  # fmt: skip

@@ -3,15 +3,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 from splitclip import overlay, srt
 from splitclip.audit import audit
 from splitclip.cli import build_parser, main
 from splitclip.errors import SplitclipError
 from splitclip.formats import SIZES
-from splitclip.media import MediaInfo, _probe_with_ffmpeg, probe, require
-from splitclip.render import Canvas, aspect_crop, check_text
-from splitclip.spec import TEXT_SIZES, Sub, parse_spec
+from splitclip.media import MediaInfo, _probe_with_ffmpeg, ffmpeg, probe, require
+from splitclip.render import Canvas, aspect_crop, check_text, render, shown
+from splitclip.spec import TEXT_SIZES, Shot, Sub, parse_spec
 
 
 @pytest.mark.parametrize("box", [(0, 734, 438, 346), (440, 60, 1200, 900), (100, 0, 200, 1000)])
@@ -58,7 +59,8 @@ def test_text_is_checked_against_the_panel_it_gets(tmp_path):
         spec = {"id": "x", "subtitle_size": size, "shots": [shot]}
         spec = parse_spec(spec)
         try:
-            overlay.subtitle(spec.shots[0].subs[0], 1080, Canvas.of("9:16").fit(info, scale)[3].height, scale=scale)
+            room = Canvas.of("9:16").fit(info.width, info.height, scale)[3].height
+            overlay.subtitle(spec.shots[0].subs[0], 1080, room, scale=scale)
         except SplitclipError:
             with pytest.raises(SplitclipError, match="too long"):
                 check_text(spec, "9:16", {src: info})
@@ -84,7 +86,7 @@ def test_bigger_letters_still_fit_their_panel():
     for ratio in SIZES:
         canvas = Canvas.of(ratio)
         for scale in TEXT_SIZES.values():
-            w, h, top, panel, on_picture = canvas.fit(source, scale)
+            w, h, top, panel, on_picture = canvas.fit(source.width, source.height, scale)
             assert top >= 0 and panel.y + panel.height <= canvas.height
             assert on_picture or panel.y >= top + h
 
@@ -210,9 +212,37 @@ def test_every_canvas_adds_up():
         assert cam.height + bar.height + screen.height == canvas.height
         assert cam.height % 2 == screen.height % 2 == 0
         for source in (info, MediaInfo(1080, 1920, 1.0, True), MediaInfo(640, 480, 1.0, True)):
-            w, h, top, subs, over = canvas.fit(source)
+            w, h, top, subs, over = canvas.fit(source.width, source.height)
             assert top >= 0 and top + h <= canvas.height and w <= canvas.width
             assert subs.y + subs.height <= canvas.height
+
+
+@pytest.mark.parametrize("box", [(420, 0, 1080, 1080), (656, 0, 608, 1080), (100, 501, 1701, 61), (801, 100, 107, 901)])
+def test_a_part_of_the_picture_is_shown_whole(box):
+    info = MediaInfo(1920, 1080, 1.0, True)
+    for ratio in SIZES:
+        canvas, shot = Canvas.of(ratio), Shot("a", Path("v.mp4"), 0, 1, "crop", pic_crop=box)
+        x, y, w, h = shown(shot, info, canvas)
+        assert (x, y, w, h) == ((0, 0, 1920, 1080) if canvas.wide else (*box[:2], box[2] // 2 * 2, box[3] // 2 * 2))
+        width, height, top, words, on_picture = canvas.fit(w, h, 1.3)
+        assert width / height == pytest.approx(w / h, rel=0.03)
+        assert canvas.width - width < 2 or canvas.height - height < 3  # as large as it fits
+        assert top >= 0 and top + height <= canvas.height
+        assert on_picture or words.y >= top + height
+
+
+@pytest.mark.ffmpeg
+def test_a_part_of_a_stretched_picture(tmp_path):
+    """The box counts in the pixels people see: here the right half, which is blue."""
+    left, right = "color=red:s=320x360:r=10:d=1", "color=blue:s=320x360:r=10:d=1"
+    ffmpeg("-f", "lavfi", "-i", left, "-f", "lavfi", "-i", right, "-filter_complex", "hstack,setsar=2/1",
+           "-c:v", "ffv1", tmp_path / "in.mkv")  # fmt: skip
+    shot = {"start": 0, "end": 0.5, "layout": "crop", "pic_crop": [640, 0, 360, 360]}
+    spec = parse_spec({"id": "a", "src": "in.mkv", "shots": [shot]}, tmp_path)
+    with Image.open(render(spec, tmp_path).cover) as cover:
+        above, *picture, below = (cover.getpixel((x, y)) for x, y in ((540, 400), (20, 440), (1060, 1480), (540, 1520)))
+    assert max(*above, *below) < 20
+    assert all(blue > 200 and red < 40 for red, _, blue in picture)
 
 
 @pytest.mark.ffmpeg

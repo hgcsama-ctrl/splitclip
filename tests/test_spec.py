@@ -38,6 +38,15 @@ def test_src_is_relative_to_the_spec_file():
     assert parse_spec(minimal(), Path("/clips")).shots[0].src == Path("/clips/v.mp4")
 
 
+def test_one_part_of_the_picture_needs_its_box():
+    spec = minimal(layout="crop", pic_crop=[10, 20, 300, 300])
+    Draft202012Validator(SCHEMA).validate(spec)
+    assert parse_spec(spec).shots[0].pic_crop == (10, 20, 300, 300)
+    assert "`pic_crop` must be" in problems(minimal(layout="crop"))
+    with pytest.raises(SpecError, match="`pic_crop` .* does not fit"):
+        check_sources(parse_spec(spec), lambda _: MediaInfo(300, 400, 9.0, True))
+
+
 def test_zh_and_en_are_aliases():
     sub = parse_spec(minimal(subs=[{"start": 0, "end": 1, "zh": "你好", "en": "hi"}])).shots[0].subs[0]
     assert (sub.text, sub.translation) == ("你好", "hi")

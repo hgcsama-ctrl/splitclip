@@ -25,12 +25,13 @@ All times are in seconds. All crops are `[x, y, width, height]` in source pixels
 
 For autocomplete in your code editor, point `$schema` at [`spec.schema.json`](spec.schema.json).
 
-One clip can mix two layouts:
+One clip can mix three layouts:
 
 | `layout` | Picture | Good for |
 | --- | --- | --- |
 | `split` (default) | Camera on top, subtitles in the middle, screen below. Needs `cam_crop` and `scr_crop`. | Streams, tutorials, reactions |
 | `fit` | The whole frame, subtitles underneath | Interviews, films, anything you don't want to crop |
+| `crop` | One part of the frame, as large as it fits, subtitles underneath. Needs `pic_crop`. | One person in a wide video: a square around them fills twice as much of a tall clip as `fit` |
 
 ## Top level
 
@@ -39,7 +40,7 @@ One clip can mix two layouts:
 | `id` | yes | Name of the output files. Letters, digits, dot, dash and underscore. |
 | `src` | see note | Source video, relative to the spec file. Each shot can set its own instead. |
 | `shots` | yes | List of shots, played in order. |
-| `layout` | no | Default layout for all shots: `split` (default) or `fit`. |
+| `layout` | no | Default layout for all shots: `split` (default), `fit` or `crop`. |
 | `format` | no | Shape of the clip: a ratio or a platform from the table below. Default: `9:16`. `render --for` overrides it. |
 | `subtitle_size` | no | How big the subtitles are: `normal`, `large` or `huge`. Default: `normal`. Long ones still shrink until they fit. |
 | `cover_at` | no | Time in the finished clip to use for the cover. Default: the middle. |
@@ -68,12 +69,15 @@ In `16:9` every shot shows the whole picture with subtitles on top of it, becaus
 | `layout` | no | Overrides the top-level `layout`. |
 | `cam_crop` | for `split` | Box for the top panel, usually the camera. |
 | `scr_crop` | for `split` | Box for the bottom panel, usually the screen. |
+| `pic_crop` | for `crop` | Box for the part of the picture to show. Any shape works, and nothing is trimmed off. |
 | `scr_still_at` | no | `split` only. Show a still from this source time in the bottom panel. |
 | `context_tag` | no | Small dark label on the picture. |
 | `bw` | no | `true` for black and white. |
 | `subs` | no | List of subtitles. |
 
-Boxes are trimmed to the shape of their panel. In `9:16` that is 1080x856 on top and 1080x884 at the bottom. Most of the vertical trim comes off the bottom of the box, because faces usually sit near the top.
+`cam_crop` and `scr_crop` are trimmed to the shape of their panel. In `9:16` that is 1080x856 on top and 1080x884 at the bottom. Most of the vertical trim comes off the bottom of the box, because faces usually sit near the top.
+
+`pic_crop` is shown whole. A square leaves room for the subtitles below it. A box as tall and narrow as the clip fills it, and the subtitles go on the picture.
 
 ## Subtitle
 

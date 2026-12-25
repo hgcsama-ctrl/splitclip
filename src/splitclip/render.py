@@ -51,13 +51,14 @@ class Canvas:
         cam = round(rest * 0.4919 / 2) * 2
         return Panel(0, cam), Panel(cam, self.bar_height), Panel(cam + self.bar_height, rest - cam)
 
-    def fit(self, info: MediaInfo, text: float = 1.0) -> tuple[int, int, int, Panel, bool]:
+    def fit(self, width: int, height: int, text: float = 1.0) -> tuple[int, int, int, Panel, bool]:
         """Picture width, height and top, the subtitle panel, and whether that sits on the picture.
 
+        `width` and `height` are those of the part of the source that is shown.
         Bigger `text` gets a higher panel where there is room for one.
         """
-        scale = min(self.width / info.width, self.height / info.height)
-        w, h = round(info.width * scale / 2) * 2, round(info.height * scale / 2) * 2
+        scale = min(self.width / width, self.height / height)
+        w, h = round(width * scale / 2) * 2, round(height * scale / 2) * 2
         top, spare = (self.height - h) // 2, self.height - h
         if spare >= 216:
             room = min(round(200 * text), spare - 16)
@@ -95,6 +96,14 @@ def aspect_crop(box: Box, width: int, height: int, bias_y: float = 0.25) -> Box:
         y += int((h - new_h) * bias_y)
         h = new_h
     return x, y, max(2, w - w % 2), max(2, h - h % 2)
+
+
+def shown(shot: Shot, info: MediaInfo, canvas: Canvas) -> Box:
+    """The part of the source that a shot shows in one piece. In a wide frame that is all of it."""
+    if shot.pic_crop and not canvas.wide:
+        x, y, w, h = shot.pic_crop
+        return x, y, w - w % 2, h - h % 2
+    return 0, 0, info.width, info.height
 
 
 PREROLL = 10.0
@@ -181,8 +190,10 @@ def _render_shot(shot: Shot, info: MediaInfo, canvas: Canvas, work: Path, name: 
         graph += [f"[bg][cam]overlay=0:{cam.y}[v0]", f"[v0][scr]overlay=0:{screen.y}[v1]"]
         tag_y, outline = screen.y + 24, False
     else:
-        w, h, top, bar, outline = canvas.fit(info, scale)
-        graph.append(f"{base},scale={w}:{h}:flags=lanczos,setsar=1,{look}[pic]")
+        x, y, w, h = shown(shot, info, canvas)
+        part = "" if (w, h) == (info.width, info.height) else f",crop={w}:{h}:{x}:{y}"
+        w, h, top, bar, outline = canvas.fit(w, h, scale)
+        graph.append(f"{base}{part},scale={w}:{h}:flags=lanczos,setsar=1,{look}[pic]")
         graph.append(f"[bg][pic]overlay={(W - w) // 2}:{top}[v1]")
         tag_y = top + 24
 
@@ -278,7 +289,7 @@ def check_text(spec: Spec, ratio: str, infos: dict[Path, MediaInfo] | None = Non
             if shot.layout == "split" and not canvas.wide:
                 room = canvas.bar_height
             else:
-                room = canvas.fit(infos[shot.src], scale)[3].height if infos else 190
+                room = canvas.fit(*shown(shot, infos[shot.src], canvas)[2:], scale)[3].height if infos else 190
             try:
                 overlay.subtitle(sub, canvas.width, room, scale=scale)
             except SplitclipError as e:

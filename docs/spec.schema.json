@@ -21,7 +21,7 @@
   },
   "$defs": {
     "seconds": { "type": "number", "minimum": 0 },
-    "layout": { "enum": ["split", "fit"], "default": "split" },
+    "layout": { "enum": ["split", "fit", "crop"], "default": "split" },
     "box": {
       "type": "array",
       "description": "[x, y, width, height] in source pixels",
@@ -46,6 +46,7 @@
         "layout": { "$ref": "#/$defs/layout" },
         "cam_crop": { "$ref": "#/$defs/box", "description": "Camera box. Required in the split layout" },
         "scr_crop": { "$ref": "#/$defs/box", "description": "Screen box. Required in the split layout" },
+        "pic_crop": { "$ref": "#/$defs/box", "description": "The part of the picture to show. Required in the crop layout" },
         "scr_still_at": { "anyOf": [{ "$ref": "#/$defs/seconds" }, { "type": "null" }] },
         "context_tag": { "type": "string" },
         "bw": { "type": "boolean", "default": false },

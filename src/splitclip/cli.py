@@ -14,7 +14,7 @@ from typing import Any, NoReturn
 
 from . import __version__, app
 from .audit import audit, checkup
-from .brief import brief, clock, cut, describe, for_editor
+from .brief import CUT, brief, clips_in, clock, cut, describe, for_editor
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
@@ -78,7 +78,9 @@ def _cut(args: argparse.Namespace) -> int:
     except (OSError, UnicodeDecodeError) as e:
         raise SplitclipError(f"Cannot read {args.answer}: {e}") from e
     ratios = list(dict.fromkeys(resolve(name) for name in args.formats)) or ["9:16"]
-    result = cut(args.folder, answer, ratios, args.out, args.name)
+    # The edited cut.json of a clip makes that clip again, not a second one.
+    name = args.name or (_name(Path(args.answer)) if args.answer.endswith(f".{CUT}") else "")
+    result = cut(args.folder, answer, ratios, args.out, name)
     _emit(result, args.json, describe(result))
     return int(bool(result.problems))
 
@@ -110,21 +112,42 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _name(clip: Path) -> str:
+    """The --name of a clip, from the name of its cut.json."""
+    return clip.name.removesuffix(CUT).rstrip(".")
+
+
 def _is_brief(path: str) -> bool:
-    return bool(path) and (Path(path) / "spec.json").is_file()
+    """Whether this is a folder that `brief` made, or the cut.json of a clip in one."""
+    given = Path(path)
+    clip = given.is_file() and (given.name == CUT or given.name.endswith(f".{CUT}"))
+    return bool(path) and ((given.parent if clip else given) / "spec.json").is_file()
 
 
-def _open_brief(folder: Path) -> str:
+def _open_brief(given: Path) -> str:
     """The id of an editor project with what an agent made. The same clip opens the same project again."""
-    video, fields = for_editor(folder)
+    folder, clips = (given.parent, [given]) if given.is_file() else (given, clips_in(given))
+    clip = clips[-1] if clips else None
+    video, fields, lost = for_editor(folder, clip)
     probe(video)  # fail before making a folder
+    named = clip and _name(clip)
+    if len(clips) > 1:
+        this, start = named or folder.resolve().name, app.start_again() or "splitclip"
+        _log(f"This is {this}, the clip made last. To open another one / 打开的是最后做的 {this}，想开别的就运行：")
+        paths = [f'"{other}"' if " " in str(other) else other for other in clips[-2::-1]]  # also for Windows
+        _log("\n".join(f"  {start} {path}" for path in paths))
+    if lost:
+        _log(
+            f"The editor has no place for these, so they are left out / 编辑器放不下这些，没有带进来：{', '.join(lost)}"
+        )
     studio = app.Studio(app.home())
     made_from = hashlib.sha256(json.dumps([str(video), fields], sort_keys=True).encode()).hexdigest()
     for project in studio.projects():
         if studio.load(project["id"]).get("made_from") == made_from:
             return project["id"]
     name = studio.new_folder(folder.resolve().name)
-    return studio.create(name, video, video.name, made_from=made_from, **fields)["id"]
+    title = f"{named} ({video.name})" if named else video.name
+    return studio.create(name, video, title, made_from=made_from, **fields)["id"]
 
 
 def _ui(args: argparse.Namespace) -> int:
@@ -209,7 +232,11 @@ def build_parser() -> argparse.ArgumentParser:
         )  # fmt: skip
 
     p = command("ui", _ui, "open the editor in your browser (default)")
-    p.add_argument("video", nargs="?", default="", help="video file, or a folder that `brief` made, to open")
+    p.add_argument(
+        "video", nargs="?", default="",
+        help="what to open: a video file, a folder that `brief` made (opens the clip made last), "
+        "or the NAME.cut.json of another clip in that folder",
+    )  # fmt: skip
     p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
     p.add_argument("--no-browser", action="store_true", help="print the link without opening it")
     p.add_argument("--idle", type=float, default=0, metavar="MINUTES", help="stop when no page has been open this long")

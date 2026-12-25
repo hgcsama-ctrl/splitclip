@@ -6,13 +6,14 @@ transcript instead of files to open, and `cut` does the arithmetic, the render a
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shlex
 import statistics
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from .errors import SplitclipError
 from .ingest import ORIGIN, file_name, ingest, is_url, name_of, origin, safe_id
 from .media import MediaInfo, ffmpeg, grab_frame, probe, upright
 from .render import Canvas, RenderResult, render
-from .spec import FPS, Shot, Spec, check_sources, parse_spec
+from .spec import FPS, Shot, Spec, check_sources, load_spec, parse_spec
 
 PAGE = 12_000  # bytes of transcript printed at once: about 4,000 tokens in English or Chinese
 BLOCK = 20.0  # seconds per line in the overview of a long video
@@ -36,6 +37,7 @@ LOOK = "look.jpg"
 CHECK = "check.jpg"
 ANSWER = "answer.txt"
 CUT = "cut.json"
+SHAPES = "shapes.txt"  # which shapes a clip was made in, written when it is finished
 
 ANSWER_HELP = """\
 Answer with lines like these, piped into: splitclip cut {folder} - --for douyin
@@ -548,6 +550,7 @@ def cut(
         done = render(shaped, out_dir, log, ratio, f"{stem}-{ratio.replace(':', 'x')}")
         outputs.append(done)
         problems += [f"{done.video.name}: {p}" for p in audit(done.video).problems]
+    (folder / f"{prefix}{SHAPES}").write_text(" ".join(ratios), encoding="utf-8")
     check = out_dir / f"{stem}.{CHECK}"
     changes, moved, notes = _look_for_changes(spec, infos, all(Canvas.of(r).wide for r in ratios))
     check_sheet(spec, moments(spec, changes), [o.video for o in outputs], check)
@@ -564,12 +567,104 @@ def describe(result: CutResult) -> str:
     return "\n".join([*rows, f"Look at this one picture: {result.check}"])
 
 
-def for_editor(folder: Path) -> tuple[Path, dict[str, Any]]:
-    """The video of a folder that `brief` made, and what the editor needs to go on with the newest answer."""
-    spec, cues = _load(folder)
-    project: dict[str, Any] = {"cues": _rows(cues)}
-    if answers := sorted(folder.glob(f"*{ANSWER}"), key=lambda p: p.stat().st_mtime):
-        project = read_answer(answers[-1].read_text(encoding="utf-8-sig"), spec, cues) | {"picked": True}
+def clips_in(folder: Path) -> list[Path]:
+    """The cut.json of every clip in a folder that `brief` made. The clip that was finished last is the last one."""
+
+    def finished(clip: Path) -> tuple[bool, float]:
+        shapes = clip.with_name(clip.name.removesuffix(CUT) + SHAPES)
+        known = shapes.is_file()  # not for a clip from before 0.6, or one that stopped with an error
+        return known, (shapes if known else clip).stat().st_mtime
+
+    return sorted((p for p in folder.glob(f"*{CUT}") if p.name == CUT or p.name.endswith(f".{CUT}")), key=finished)
+
+
+def _differ(a: Shot, b: Shot) -> bool:
+    """Whether two parts show other words, or the same ones at clearly other times."""
+    if [(s.text, s.translation, s.emphasis) for s in a.subs] != [(s.text, s.translation, s.emphasis) for s in b.subs]:
+        return True
+    return any(max(abs(x.start - y.start), abs(x.end - y.end)) > 0.3 for x, y in zip(a.subs, b.subs, strict=True))
+
+
+def _read_back(spec: Spec, project: dict[str, Any], video: Path) -> tuple[dict[str, Any], list[str]]:
+    """Bring an edited cut.json into the project of its answer. Also returns what the editor has no place for."""
+    shots = [s for s in spec.shots if s.src.resolve() == video]
+    if not shots:
+        raise SplitclipError("This clip is made from another video, so the editor cannot open it")
+    looks = [{"layout": s.layout} | {box: list(getattr(s, box)) for box in BOXES[s.layout]} for s in shots]
+    parts = [{"start": s.start, "end": s.end} for s in shots]
+    project = {"swap": True, "single": False} | project | looks[0] | {"size": spec.subtitle_size}
+    project["segments"] = [part if look == looks[0] else part | look for part, look in zip(parts, looks, strict=True)]
+    project.pop("cover_at", None)
+    if spec.cover_at != _first_words(spec):  # somebody chose it
+        project["cover_at"] = spec.cover_at
+
+    # Which line of the transcript is on screen when: a subtitle with the same times is that line.
+    rows = [r | {k: " ".join(r[k].split()) for k in ("text", "translation")} for r in project["cues"]]
+    marked = [r | {"text": str(i), "translation": ""} for i, r in enumerate(rows) if r["text"] or r["translation"]]
+    pairs, new, unused = [], {}, []
+    for shot, shown in zip(shots, build_spec(project | {"cues": marked})["shots"], strict=True):
+        lines = {(s["start"], s["end"]): rows[int(s["text"])] for s in shown["subs"]}
+        for sub in shot.subs:
+            if (row := lines.pop((sub.start, sub.end), None)) is None:
+                times = {"start": round(shot.start + sub.start, 3), "end": round(shot.start + sub.end, 3)}
+                row = new.setdefault(tuple(times.values()), times | {"text": "", "translation": ""})
+            pairs.append((row, sub))
+        unused += lines.values()
+
+    if any(sub.translation for _, sub in pairs):
+        project["single"] = False
+    above = sum(bool(sub.translation) and sub.text == row["text"] for row, sub in pairs)
+    below = sum(bool(sub.translation) and sub.translation == row["text"] for row, sub in pairs)
+    if above != below:  # where the words of the video are
+        project["swap"] = below > above
+    used: set[int] = set()
+    for row, sub in pairs:
+        if id(row) in used:  # the same moment in a second part: the editor has only one line for both
+            continue
+        used.add(id(row))
+        row["emphasis"] = sub.emphasis
+        if project["single"] and project["swap"]:
+            if row["translation"] or sub.text != row["text"]:
+                row["translation"] = sub.text
+        elif project["single"]:
+            row["text"] = sub.text
+        elif project["swap"] and sub.translation:
+            row |= {"text": sub.translation, "translation": sub.text}
+        else:
+            row |= {"text": sub.text, "translation": sub.translation}
+    hidden = {id(row) for row in unused} - used
+    project["cues"] = sorted((r for r in [*rows, *new.values()] if id(r) not in hidden), key=lambda r: r["start"])
+
+    have = parse_spec(build_spec(project), video.parent).shots
+    subs = [sub for shot in spec.shots for sub in shot.subs]
+    lost = {
+        "speaker names 说话人名字": any(sub.speaker for sub in subs),
+        "context tags 情境标签": any(shot.context_tag for shot in spec.shots),
+        "black and white 黑白": any(shot.bw for shot in spec.shots),
+        "still screens 定住的屏幕": any(shot.scr_still_at is not None for shot in spec.shots),
+        "parts of another video 别的视频里的片段": len(shots) < len(spec.shots),
+        "some changes to the subtitles 部分字幕改动": any(map(_differ, shots, have)),
+    }
+    return project, [what for what, is_lost in lost.items() if is_lost]
+
+
+def for_editor(folder: Path, clip: Path | None) -> tuple[Path, dict[str, Any], list[str]]:
+    """The video of a folder that `brief` made, what the editor needs to go on with a clip, and what it can't hold."""
+    old, cues = _load(folder)
+    video, lost = (folder / old["src"]).resolve(), []
+    project: dict[str, Any] = {"id": old["id"], "video": old["src"], "cues": _rows(cues)}
+    if clip:
+        spec, same = load_spec(clip), False
+        answer, shapes = (clip.with_name(clip.name.removesuffix(CUT) + end) for end in (ANSWER, SHAPES))
+        if answer.is_file():
+            with contextlib.suppress(SplitclipError):  # the transcript may be a newer one
+                project = read_answer(answer.read_text(encoding="utf-8-sig"), old, cues)
+                made = parse_spec(build_spec(project | {"id": spec.id}), folder.resolve())
+                same = spec == (replace(made, cover_at=_first_words(made)) if made.cover_at is None else made)
+        if not same:
+            project, lost = _read_back(spec, project, video)
+        project["picked"] = True
+        if shapes.is_file():
+            project["formats"] = shapes.read_text(encoding="utf-8").split()
     project["cues"] = [c for c in project["cues"] if c["text"] or c["translation"]]  # without the hidden lines
-    fields = {k: v for k, v in project.items() if k in ("cover_at", *EDITABLE)}
-    return (folder / spec["src"]).resolve(), fields
+    return video, {k: v for k, v in project.items() if k in ("cover_at", *EDITABLE)}, lost

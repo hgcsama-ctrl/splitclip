@@ -12,7 +12,7 @@ from PIL import Image
 from splitclip import srt
 from splitclip.app import build_spec
 from splitclip.audit import checkup
-from splitclip.brief import _overview, box_changes, brief, check_boxes, grow, moments, read_answer
+from splitclip.brief import _overview, box_changes, brief, check_boxes, for_editor, grow, moments, read_answer
 from splitclip.cli import main
 from splitclip.demo import write_demo
 from splitclip.errors import SplitclipError
@@ -259,6 +259,87 @@ def test_the_editor_goes_on_with_the_answer_of_an_agent(tmp_path, monkeypatch, c
     capsys.readouterr()
     assert main([str(folder), "--no-browser", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["url"] == "[]/talk-2"  # another answer, another clip
+
+
+def opened(tmp_path, monkeypatch, capsys, path):
+    """What `splitclip path` opens: the project, what a new export of it would contain, and what the terminal says."""
+    monkeypatch.setenv("SPLITCLIP_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("splitclip.app.serve", lambda v, port, browser, idle, tell, pid="": tell(pid, True))
+    capsys.readouterr()
+    assert main([str(path), "--no-browser", "--json"]) == 0
+    said = capsys.readouterr()
+    folder = tmp_path / "home" / json.loads(said.out)["url"]
+    project = json.loads((folder / "project.json").read_text(encoding="utf-8"))
+    return project, parse_spec(build_spec(project)), said.err
+
+
+def test_the_editor_opens_the_clip_made_last_and_names_the_others(tmp_path, monkeypatch, capsys):
+    folder = prepared(tmp_path, CUES)
+    for name, answer, shapes in (("", "CUT 1-2", ["1:1"]), ("打工", "CUT 2-4\n2|全部拉满", ["x", "9:16"])):
+        (tmp_path / "a.txt").write_text(answer, encoding="utf-8")
+        args = ["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "out"), "--name", name]
+        assert main([*args, *(x for shape in shapes for x in ("--for", shape))]) == 0
+    os.utime(folder / "cut.json")  # somebody saved it again, but it was not made again
+    project, _, said = opened(tmp_path, monkeypatch, capsys, folder)
+    assert (project["segments"][0]["start"], project["formats"]) == (2.0, ["16:9", "9:16"])
+    assert project["name"].startswith("打工 (") and "This is 打工, the clip made last" in said
+    assert said.splitlines()[1:] == [f"  splitclip {folder / 'cut.json'}"]
+    project, _, said = opened(tmp_path, monkeypatch, capsys, folder / "cut.json")
+    assert (project["segments"][0]["start"], project["formats"], said) == (1.0, ["1:1"], "")
+
+
+def test_the_editor_opens_an_edited_clip_as_it_was_made(tmp_path, monkeypatch, capsys):
+    folder = prepared(tmp_path, CUES)
+    answer = "CUT 1-3 BOX 0,0,300,300\nCUT 3-6 CAM 0,0,400,400 SCREEN 500,0,1400,900\n1|你好\n2*|全部拉满\n3|再见"
+    (tmp_path / "a.txt").write_text(answer, encoding="utf-8")
+    args = ["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "out"), "--for", "1:1"]
+    assert main([*args, "--name", "打工"]) == 0
+    clip = folder / "打工.cut.json"
+    data = json.loads(clip.read_text(encoding="utf-8"))
+    first, second = (shot["subs"] for shot in data["shots"])
+    first[0] |= {"text": "人工改过的字幕", "speaker": "Ann"}
+    first[1]["emphasis"] = second[0]["emphasis"] = "red"
+    second[1] = {"start": 1.5, "end": 2.5, "text": "只有这句"}
+    data["shots"][0] |= {"context_tag": "Before", "layout": "fit"}
+    data |= {"subtitle_size": "huge", "cover_at": 3.0}
+    clip.write_text(json.dumps(data), encoding="utf-8")
+    assert main(["cut", str(folder), str(clip), *args[3:]]) == 0
+    assert [p.name for p in (tmp_path / "out").glob("*.mp4")] == ["打工-1x1.mp4"]  # the same clip, not a second one
+
+    project, spec, said = opened(tmp_path, monkeypatch, capsys, folder)
+    assert "speaker names" in said and "context tags" in said and "changes" not in said and said.count("\n") == 1
+    del first[0]["speaker"], data["shots"][0]["context_tag"]
+    made = parse_spec(data)
+    assert [shot.subs for shot in spec.shots] == [shot.subs for shot in made.shots]
+    assert [(shot.layout, shot.cam_crop, shot.scr_crop) for shot in spec.shots] == [
+        ("fit", None, None), ("split", (0, 0, 400, 400), (500, 0, 1400, 900)),
+    ]  # fmt: skip
+    assert (spec.subtitle_size, spec.cover_at, project["formats"]) == ("huge", 3.0, ["1:1"])
+    assert project["swap"] and project["cues"][0]["text"] == "Hello there."  # the words of the video are below
+
+
+def test_an_edited_clip_keeps_which_language_is_on_top(tmp_path):
+    folder = prepared(tmp_path, CUES)
+    src = json.loads((folder / "spec.json").read_text())["src"]
+    for answer, top in (("TOP original\n1|你好", "text"), ("ONLY translation\n1|你好", "translation"), ("", "text")):
+        project = read_answer(f"CUT 1-4\n{answer}", SPEC, CUES)
+        data = build_spec(project)
+        data["shots"][0]["subs"][0]["text"] = "changed"
+        (folder / "answer.txt").write_text(f"CUT 1-4\n{answer}", encoding="utf-8")
+        (folder / "cut.json").write_text(json.dumps(data | {"src": src}))
+        _, fields, lost = for_editor(folder, folder / "cut.json")
+        assert not lost and fields["cues"][0][top] == "changed" and fields["single"] == ("ONLY" in answer)
+        assert build_spec(project | fields)["shots"] == data["shots"]
+
+
+def test_a_line_shown_twice_with_different_words_is_mentioned(tmp_path):
+    folder = prepared(tmp_path, CUES)
+    data = build_spec(read_answer("CUT 1-2\nCUT 1-4", SPEC, CUES))
+    data["shots"][1]["subs"][0]["text"] = "changed"
+    src = json.loads((folder / "spec.json").read_text())["src"]
+    (folder / "cut.json").write_text(json.dumps(data | {"src": src}))
+    _, fields, lost = for_editor(folder, folder / "cut.json")
+    assert fields["cues"][0]["text"] == "Hello there." and "changes to the subtitles" in lost[0]
 
 
 @pytest.mark.parametrize(

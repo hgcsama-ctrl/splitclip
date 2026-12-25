@@ -33,12 +33,11 @@ from .audit import audit, doctor
 from .errors import Cancelled, Conflict, SplitclipError
 from .formats import PLATFORMS, SIZES, resolve
 from .ingest import download, name_of, safe_id
-from .media import cancel_with, check_cancelled, ffmpeg, grab_frame, probe, upright
+from .media import APP_ENV, cancel_with, check_cancelled, ffmpeg, grab_frame, probe, upright
 from .render import render, render_clean
 from .spec import DEFAULT_MAX_DURATION, Spec, load_spec, parse_spec
 
 HOME_ENV = "SPLITCLIP_HOME"
-APP_ENV = "SPLITCLIP_APP"  # set by the Windows app, where nobody has opened a terminal
 KEY_HEADER = "X-Splitclip-Key"
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "formats", "swap", "single", "size",
@@ -152,7 +151,10 @@ class Studio:
         self.lock = threading.Lock()
         self.stops: dict[str, threading.Event] = {}
         self.heavy = threading.Lock()  # one transcription or render at a time
-        self.trouble = ""  # the last thing that went wrong, for `report`
+        self.trouble = (0.0, "")  # when something last went wrong, and what: for `report`
+
+    def note(self, trouble: str) -> None:
+        self.trouble = (time.monotonic(), trouble)
 
     def folder(self, pid: str) -> Path:
         if safe_id(pid) != pid or not (self.root / pid / "project.json").is_file():
@@ -302,11 +304,11 @@ class Studio:
                 job.update(state="cancelled", error="Stopped")
             except SplitclipError as e:
                 job.update(state="failed", error=str(e))
-                self.trouble = f"{kind}: {e}"
+                self.note(f"{kind}: {e}")
             except Exception as e:  # show it in the page instead of losing it with the thread
                 traceback.print_exc()
                 job.update(state="failed", error=f"{type(e).__name__}: {e}")
-                self.trouble = f"{kind}: {traceback.format_exc()}"
+                self.note(f"{kind}: {traceback.format_exc()}")
 
         threading.Thread(target=body, daemon=True).start()
 
@@ -436,15 +438,23 @@ class Studio:
             )
             hidden = [(p["video"], "[video]"), (Path(p["video"]).name, "[video]"), (p["name"], "[video]")] + hidden
             hidden += [(pid, "[project]")]
-        trouble = "\n".join(self.trouble.strip().splitlines()[-14:])
+        at, trouble = self.trouble
+        trouble = "\n".join(trouble.strip().splitlines()[-14:])
         for name, stand_in in hidden:
             for spelling in {name, name.replace("\\", "\\\\"), name.replace("\\", "/")}:
                 if len(spelling) > 2:
                     trouble = trouble.replace(spelling, stand_in)
         trouble = re.sub(r"(split it up: ).*", r"\1[words]", trouble)
-        trouble = re.sub(r"(https?://[^/\s]+)\S*", r"\1/…", trouble)
+        trouble = re.sub(r"(\[projects\][\\/]+)[^\\/\s:]+", r"\1…", trouble)  # a project is called after its video
+        trouble = re.sub(
+            r"(?i)(?:\b[a-z]:)?[\\/][^\n\"':]*\.(mp4|m4v|mov|mkv|webm|flv|avi|ts|srt)\b", r"[file].\1", trouble
+        )
+        trouble = re.sub(r"(https?://)(?:[^/\s]*@)?([^/\s]+)\S*", r"\1\2/…", trouble)
+        trouble = re.sub(r"(ERROR: \[[^]\n]+\] )[^\n:]+(?=:)", r"\1[video]", trouble)  # how yt-dlp names a video
+        trouble = re.sub(r"\?[^\s?]\S*", "?…", trouble)
         trouble = re.sub(r"(?i)((?:[a-z]:)?[\\/]+users[\\/]+)[^\\/\s]+", r"\1…", trouble)
-        return "\n".join(lines + (["", "Last error:", trouble] if trouble else []))
+        ago = f"Last error, {(time.monotonic() - at) / 60:.0f} minutes ago:"
+        return "\n".join(lines + (["", ago, trouble] if trouble else []))
 
     def cover(self, pid: str, at: float) -> None:
         """Use another moment of the finished clip as its cover, in every shape."""
@@ -543,18 +553,21 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get("Host", "") in self.server.hosts and url.path == "/":
                 return self._page()  # the page itself holds nothing private
             if not self._allowed(url.path, query):
-                return self._fail(403, "Open splitclip again from the terminal to get a fresh link.")
+                return self._fail(403, "This link is out of date. Start splitclip again.")
             self.server.last_seen = time.monotonic()
             route(unquote(url.path), query)
         except Conflict as e:
             self._fail(409, str(e))
         except SplitclipError as e:
+            self.server.studio.note(f"{url.path.rsplit('/', 1)[-1]}: {e}")
             self._fail(400, str(e))
         except (ValueError, KeyError, TypeError) as e:
+            self.server.studio.note(f"{url.path.rsplit('/', 1)[-1]}: {traceback.format_exc()}")
             self._fail(400, f"Bad request: {e}")
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True  # the browser seeks by dropping connections
         except OSError as e:
+            self.server.studio.note(f"{url.path.rsplit('/', 1)[-1]}: {traceback.format_exc()}")
             self._fail(500, f"{e.strerror or e}: {e.filename or ''}".rstrip(": "))
 
     def do_GET(self) -> None:

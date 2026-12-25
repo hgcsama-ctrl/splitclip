@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import srt
-from .errors import SplitclipError
+from .errors import SplitclipError, not_started
 from .media import check_cancelled, ffmpeg, probe, require, run
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
@@ -131,8 +131,8 @@ def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], N
     try:
         import ctranslate2
         from faster_whisper import WhisperModel
-    except (ImportError, OSError) as e:  # a file is missing, or a virus scanner took it away
-        raise SplitclipError(f"The speech engine could not start: {e}") from e
+    except (ImportError, OSError) as e:  # a file is missing, or something on the computer took it away
+        raise not_started("the speech engine", e) from e
 
     ctranslate2.set_log_level(logging.ERROR)  # it suggests other devices on every run
     try:

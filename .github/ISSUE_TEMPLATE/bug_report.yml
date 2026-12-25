@@ -1,26 +1,26 @@
 name: Bug report
-description: Something went wrong
+description: Something went wrong on the command line, in a spec or with an agent
 labels: [bug]
 body:
   - type: textarea
+    id: what
     attributes:
       label: What happened, and what did you expect?
     validations:
       required: true
   - type: textarea
+    id: command
     attributes:
       label: Command and output
       render: shell
-    validations:
-      required: true
   - type: textarea
+    id: spec
     attributes:
       label: Spec
       description: The smallest spec that shows the problem. Change `splitclip-demo/demo.json` if you can, so we can run it.
       render: json
   - type: textarea
+    id: doctor
     attributes:
       label: Output of `splitclip doctor` and `splitclip --version`
       render: shell
-    validations:
-      required: true

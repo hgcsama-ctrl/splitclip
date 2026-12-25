@@ -2,6 +2,17 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.5.0 - 2026-12-26
+
+- **An app for Windows: unzip it and double-click.** Python, ffmpeg and the speech model are inside, so there is nothing to install and nothing more to download. GitHub builds it from this code and tries it on a clean Windows computer before every release.
+- **Stuck? One button collects what a helper needs to know**: the version, your system and the last error, without file names, links or subtitles. You read it first, then copy it or take it to a short form in Chinese and English. Nothing is sent by itself.
+- **Go on in CapCut, Jianying or Premiere.** The last step can also make the clip without subtitles in the picture, plus one `.srt` file for each language. On the command line, that is `splitclip render --clean`.
+- The start page leads to the newest version and says how to update.
+- When the speech engine or ffmpeg can't start, the message gives the real reason. Before, it always blamed the download.
+- With an NVIDIA card but without NVIDIA's CUDA libraries, automatic subtitles no longer stop the program. Set `SPLITCLIP_WHISPER_DEVICE` to `cuda` to use the card.
+- Links work when yt-dlp is installed as a Python package without its own program.
+- `splitclip skill --install` ends with two sentences you can say to your agent.
+
 ## 0.4.0 - 2026-12-25
 
 - **A new editor, made for people who have never cut a video.** Four steps, one at a time, with one big button that always leads on: pick the part, fix the subtitles, choose the look, make the video.

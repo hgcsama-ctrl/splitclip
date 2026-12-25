@@ -11,6 +11,7 @@ from __future__ import annotations
 import compileall
 import hashlib
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
@@ -114,7 +115,8 @@ def build(wheel: Path, cache: Path, out: Path) -> None:
         (app / "packages.txt").write_text(packages, encoding="utf-8")
         notice = (HERE / "NOTICE.txt").read_text(encoding="utf-8")
         [program] = (lib / "imageio_ffmpeg" / "binaries").glob("ffmpeg-win*.exe")
-        if program.name not in notice or sha256_of(program) not in notice:
+        commits = [re.search(r"[0-9a-f]{40}", url)[0] for url in SOURCES.values()]
+        if not all(part in notice for part in (program.name, sha256_of(program), *commits)):
             raise SystemExit(
                 "NOTICE.txt describes another ffmpeg. Update it, and SOURCES above, before you publish this."
             )

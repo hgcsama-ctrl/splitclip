@@ -1,34 +1,35 @@
 # splitclip
 
-**Turn long videos into short clips with bilingual subtitles, on your own computer.**
+**Turn long videos into short clips with bilingual subtitles, on your own computer.** No account, no watermark, no API key.
 
 English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/README.zh-CN.md)
 
-[![CI](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml/badge.svg)](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)
-![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/hgcsama)
+**[⬇ Download for Windows](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)** (about 590 MB, unzip and double-click) · [Mac and Linux](#mac-and-linux) · [Use it with a coding agent](#use-it-with-a-coding-agent)
 
-<img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/demo.gif" width="270" alt="A vertical clip: streamer camera on top, Chinese and English subtitles in the middle, the screen below">
+<img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/before-after.gif" width="820" alt="On the left the wide original with boxes around the camera and the screen, on the right the finished vertical clip with Chinese and English subtitles">
 
-Four steps: pick the part, fix the subtitles, choose the look, make the video. Your video never leaves your computer, and there is no account, watermark or API key.
+Four steps: pick the part, fix the subtitles, choose the look, make the video. Your video never leaves your computer.
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/editor.png" width="820" alt="The editor: four steps, with the finished picture on the left and one thing to do on the right">
 
 ## Start here
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small free tool that fetches everything else.
+### Windows
 
-   macOS and Linux:
+1. Download **[splitclip-windows.zip](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**. Python, ffmpeg and the speech model are in it, so there is nothing else to install.
+2. Right-click the file and choose **Extract All**.
+3. Open the new folder and double-click the `.bat` file.
+
+The editor opens in your browser. Keep the black window open while you work. To remove splitclip, delete the folder.
+
+If you see "Windows protected your PC", choose **More info**, then **Run anyway**. Windows asks because the package has no paid certificate. [GitHub builds it from the public code](https://github.com/hgcsama-ctrl/splitclip/blob/main/.github/workflows/windows-app.yml), tries it on a clean Windows computer and scans it with Microsoft Defender before every release.
+
+### Mac and Linux
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/), a small free tool that fetches everything else. In a terminal:
 
    ```bash
    curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
-
-   Windows, in PowerShell:
-
-   ```powershell
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
    ```
 
 2. Open a **new** terminal window and start splitclip:
@@ -37,24 +38,28 @@ Four steps: pick the part, fix the subtitles, choose the look, make the video. Y
    uvx --python 3.12 "splitclip[all]"
    ```
 
-The editor opens in your browser. Choose a video, or press **Try the sample** to look around first. Keep the terminal open while you work; press Ctrl+C there to stop.
+The editor opens in your browser. Keep the terminal open while you work; press Ctrl+C there to stop. The first automatic subtitles download a speech model of about 500 MB. After that it works offline.
 
-- The first automatic subtitles download a speech model of about 500 MB. After that it works offline.
-- Your projects are in the `splitclip` folder in your home folder. Set `SPLITCLIP_HOME` to use another one.
-- You don't need to install ffmpeg. On Linux, add a Chinese font: `sudo apt install fonts-noto-cjk`.
 - To update, run `uvx --python 3.12 "splitclip[all]@latest"` once.
+- You don't need to install ffmpeg. On Linux, add a Chinese font: `sudo apt install fonts-noto-cjk`.
+- This works on Windows too. Install uv in PowerShell first: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+
+### Then
+
+Choose a video, or press **Try the sample** to look around first. Your projects are in the `splitclip` folder in your home folder. Set `SPLITCLIP_HOME` to use another one.
 
 <details>
 <summary><b>Something doesn't work</b></summary>
 
 | What you see | What to do |
 | --- | --- |
+| Smart App Control in Windows blocks it, with no button to run it | Right-click the zip you downloaded, choose Properties, tick Unblock and unzip it again. If that doesn't help, this computer only runs programs it knows: try another one. |
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
-| No page opens | Copy the address after "splitclip is open at" from the terminal into your browser. |
+| No page opens | Copy the address after "splitclip is open at" from the terminal, or the black window, into your browser. |
 | The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
 | Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
-| Anything else | Run `uvx --python 3.12 "splitclip[all]" doctor` and [open an issue](https://github.com/hgcsama-ctrl/splitclip/issues/new/choose) with what it prints. |
+| Anything else | Press "Stuck?" at the top of the editor and send the text to the author. If the editor doesn't open, [tell us here](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml). |
 
 </details>
 
@@ -65,6 +70,7 @@ The editor opens in your browser. Choose a video, or press **Try the sample** to
 - **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut.
 - **Camera above, screen below** for streams and tutorials, or the whole picture for anything else.
 - **One edit, every shape.** Export for several platforms at once.
+- **Go on in another editor.** Export the clip without subtitles plus one `.srt` for each language, for CapCut, Jianying or Premiere.
 - **Checks its own work.** Every export is searched for black frames, frozen picture, silence, wrong loudness and overlapping subtitles.
 
 | Shape | For |
@@ -143,6 +149,8 @@ splitclip render clips/talk/spec.json --for douyin --for bilibili
 splitclip audit out/talk-9x16.mp4
 ```
 
+With `render --clean` you get the video without subtitles and one `.srt` for each language instead, to go on in another editor.
+
 Both write the videos, an `.srt`, a cover and a contact sheet to `out/`. Cuts land on whole frames, so subtitles stay in sync however many pieces you join. Every command takes `--json`, and `splitclip <command> --help` lists its options.
 
 To use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) instead of the built-in speech engine, install its `whisper-cli`, download a model, and pass `--model path/to/ggml-small.bin`.
@@ -159,6 +167,10 @@ Use videos you own or have permission to use. Credit the creator, and follow the
 
 ## Contributing
 
+[![CI](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml/badge.svg)](https://github.com/hgcsama-ctrl/splitclip/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)
+
 Bug reports and pull requests are welcome. [CONTRIBUTING.md](https://github.com/hgcsama-ctrl/splitclip/blob/main/CONTRIBUTING.md) covers setup and tests.
 
 ## Support
@@ -169,4 +181,4 @@ Also by the same maker: [xqcworld.com](https://xqcworld.com), an unofficial fan 
 
 ## License
 
-[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE)
+[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.

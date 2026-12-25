@@ -1347,7 +1347,7 @@ function likeness(a,b){
 function around(a,b){const prev=P.cues[P.cues.indexOf(a)-1],next=P.cues[P.cues.indexOf(b)+1];return [Math.max(0,a.start-PAD,Math.min(a.start,prev?.end??0)),Math.min(P.duration,b.end+PAD,next?Math.max(b.end,next.start):1e9)]}
 /* A cut is given in line numbers or in seconds: numbers with a point or a colon are seconds. */
 function readAnswer(text){
-  const cuts=[],sure=new Map(),maybe=new Map(),right=new Map(),fixing=mode()==='fix',line=n=>P.cues.find(c=>c.n===n),words=n=>line(n)?.text||'';let lost=false
+  const cuts=[],sure=new Map(),maybe=new Map(),right=new Map(),fixing=mode()==='fix',line=n=>P.cues.find(c=>c.n===n),words=n=>line(n)?.text||'';let lost=false,seconds=false
   const put=(list,n,x)=>{if(x&&(!list.has(n)||alike(list.get(n),words(n))))list.set(n,x)} // the first answer counts, unless it only repeats the line
   const A='(\\d+(?::\\d+)*(?:[.,]\\d+)?)\\s*(?:s|秒)?\\s*(?:-|to|到|至)\\s*#?(\\d+(?::\\d+)*(?:\\.\\d+|,\\d{1,2}(?!\\d|\\s*(?:s|秒)?\\s*(?:-|to|到|至)))?)\\s*(?:s|秒)?',same=s=>s.replace(/[‐-―−～~]/g,'-').replace(/[s秒\s]/g,'')
   const range=s=>/^\d[\d.:]*-\d[\d.:]*$/.test(same(s)),own=(s,c)=>c&&same(s)===`${c.start.toFixed(1)}-${c.end.toFixed(1)}`
@@ -1356,7 +1356,7 @@ function readAnswer(text){
     const head=plain.match(RegExp('^\\W*(?:\\d+\\s*[.)、]\\s*)?CUT\\b\\W*?'+A,'i'))
     if(head){
       let rest=plain.slice(head[0].length),m=head
-      do{const a=line(+m[1]),b=line(+m[2]),time=/[.:,]/.test(m[1]+m[2])||/\d\s*(?:s\b|秒)/i.test(m[0])||!a||!b||b.start<a.start;cuts.push(time?[parseTime(m[1]),parseTime(m[2])]:around(a,b))}while((m=rest.match(RegExp('^\\s*(?:[,，、;；&+]|and|和)\\s*'+A,'i')))&&(rest=rest.slice(m[0].length),true))
+      do{const a=line(+m[1]),b=line(+m[2]),time=/[.:,]/.test(m[1]+m[2])||/\d\s*(?:s\b|秒)/i.test(m[0])||!a||!b||b.start<a.start;seconds||=time;cuts.push([parseTime(m[1]),parseTime(m[2]),a,b])}while((m=rest.match(RegExp('^\\s*(?:[,，、;；&+]|and|和)\\s*'+A,'i')))&&(rest=rest.slice(m[0].length),true))
       continue
     }
     if(/^\W*CUT\b.*\d/i.test(plain))lost=true
@@ -1370,7 +1370,7 @@ function readAnswer(text){
     }
     const m=bare(raw).match(/^(\d+)\s*(?:[:、)：）]|\.(?!\d))\s*(\S.*)$/);if(m)put(maybe,+m[1],bare(m[2]))
   }
-  return {cuts,sure,maybe,right,lost}
+  return {cuts:cuts.map(([from,to,a,b])=>seconds?[from,to]:around(a,b)),sure,maybe,right,lost} // all of one kind
 }
 /* What an answer means for this project, or what is wrong with it. */
 function understand(text){

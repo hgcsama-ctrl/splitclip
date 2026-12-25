@@ -958,22 +958,23 @@ def _say_where(root: Path, url: str) -> None:
 
 def serve(
     video: str = "", port: int = 0, browser: bool = True, idle: float = 0,
-    announce: Callable[[str, bool], None] = lambda url, new: print(url),
+    announce: Callable[[str, bool], None] = lambda url, new: print(url), project: str = "",
 ) -> None:  # fmt: skip
     root = home()
     # A program that starts the editor for itself (no browser) stops it as well, so it gets one of its own.
     if browser and not port and (link := _already_open(root)):
         if video:
-            project = _ask(*link.split("/#key="), "/api/open", {"path": str(Path(video).expanduser().resolve())})
-            link += f"&project={project['id']}"
+            path = str(Path(video).expanduser().resolve())
+            project = _ask(*link.split("/#key="), "/api/open", {"path": path})["id"]
+        link += f"&project={project}" if project else ""
         announce(link, False)
         webbrowser.open(link)
         return
     server = Server(root, port)
     link = server.url
     if video:
-        project = server.studio.open_path(video)
-        link += f"&project={project['id']}"
+        project = server.studio.open_path(video)["id"]
+    link += f"&project={project}" if project else ""
     announce(link, True)
     if browser:
         _say_where(root, server.url)

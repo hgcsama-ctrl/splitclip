@@ -9,39 +9,46 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import statistics
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw
 
 from . import fonts, speech, srt
-from .app import build_spec
+from .app import BOXES, EDITABLE, _first_words, build_spec
 from .audit import audit
 from .errors import SplitclipError
-from .ingest import ORIGIN, ingest, is_url, name_of, origin, safe_id
-from .media import grab_frame, probe
+from .ingest import ORIGIN, file_name, ingest, is_url, name_of, origin, safe_id
+from .media import MediaInfo, ffmpeg, grab_frame, probe, upright
 from .render import Canvas, RenderResult, render
-from .spec import check_sources, parse_spec
+from .spec import FPS, Shot, Spec, check_sources, parse_spec
 
 PAGE = 12_000  # bytes of transcript printed at once: about 4,000 tokens in English or Chinese
 BLOCK = 20.0  # seconds per line in the overview of a long video
+ROW = 6  # frames side by side in the picture that shows a finished clip
 LOOK = "look.jpg"
 CHECK = "check.jpg"
+ANSWER = "answer.txt"
+CUT = "cut.json"
 
 ANSWER_HELP = """\
 Answer with lines like these, piped into: splitclip cut {folder} - --for douyin
 CUT 12.5-31.0          source seconds; repeat the line to join pieces
-CAM x,y,w,h            when {look} shows a camera box: tall clips stack CAM above SCREEN
-SCREEN x,y,w,h         source pixels, read them off the picture. Keep the box tight and close
-                       to 1.2:1; a wider one loses its sides
-COVER 4.0              optional, seconds into the finished clip
-TOP original           optional, keeps the spoken language as the big line
+CAM x,y,w,h            a camera box in the picture: tall clips stack CAM above SCREEN.
+SCREEN x,y,w,h         Source pixels, read off the ruler; tight, near 1.2:1, wider loses its sides
+BOX x,y,w,h            instead of both: show only this part, such as one person in a wide video
+CUT 40-44 FIT          this piece shows the whole picture; or give it its own CAM, SCREEN or BOX
 7|translation          line 7 of the transcript; the translation is the big line
 8*|translation         gold line (8! is red); use it once or twice
-9|translation|original the third part corrects a misheard original
-10|-                   hide a line"""
+9||text                corrects a misheard line; 9|translation|text does both
+10|-                   hides a line
+Optional: ONLY translation, ONLY original, TOP original (the big line), SIZE normal or huge,
+COVER 4.0 (second of the finished clip)"""
 
 
 def _load(folder: Path) -> tuple[dict[str, Any], list[srt.Cue]]:
@@ -58,15 +65,15 @@ def _look_size(width: int, height: int) -> tuple[int, int]:
     return (w, h) if h <= 720 else (round(720 * width / height), 720)
 
 
-def look_sheet(video: Path, width: int, height: int, duration: float, out: Path) -> None:
-    """One frame with a ruler in source pixels, and four small ones from the rest of the video."""
+def look_sheet(video: Path, width: int, height: int, first: float, last: float, out: Path) -> None:
+    """One frame with a ruler in source pixels, and four small ones from the rest of this part of the video."""
     w, h = _look_size(width, height)
     small = (w // 4, h // 4)
     sheet = Image.new("RGB", (w, h + small[1]))
     for i, part in enumerate((0.5, 0.1, 0.3, 0.7, 0.9)):
         frame = out.with_name(f".look{i}.jpg")
         try:
-            grab_frame(video, duration * part, frame, quality=3)
+            grab_frame(video, first + (last - first) * part, frame, quality=3)
             with Image.open(frame) as im:
                 if i == 0:
                     sheet.paste(im.convert("RGB").resize((w, h)), (0, 0))
@@ -122,7 +129,7 @@ class Brief:
 
     def __str__(self) -> str:
         folder = shlex.quote(str(self.folder))
-        head = [f"{self.folder}  {self.width}x{self.height}  {self.duration:.1f}s", f"picture: {self.picture}"]
+        head = [f"{self.folder}  {self.width}x{self.height}  {self.duration:.1f}s"]
         tail = []
         if self.more_from is not None:
             until = "" if self.to is None else f" --to {self.to:g}"
@@ -130,10 +137,12 @@ class Brief:
             tail.append(f"There is more, about {self.pages - 1} pages: {more}")
         if self.overview:
             tail.append(
-                f"This is an overview. For numbered lines: splitclip brief {folder} --from SECONDS --to SECONDS"
+                f"This is an overview. For numbered lines and a picture: splitclip brief {folder} --from SECONDS "
+                "--to SECONDS"
             )
         else:
-            tail.append(ANSWER_HELP.format(folder=folder, look=self.picture))
+            head.append(f"picture: {self.picture}")
+            tail.append(ANSWER_HELP.format(folder=folder))
         return "\n".join([*head, "", *(self.lines or ["(no speech here)"]), "", *tail])
 
 
@@ -174,13 +183,16 @@ def brief(
             ingest(source, out_dir, folder.name, model, language, False, log)
     spec, cues = _load(folder)
     video = folder / spec["src"]
-    info, look = probe(video), folder / LOOK
-    if not look.is_file():
-        look_sheet(video, info.width, info.height, info.duration, look)
-
+    info = probe(video)
     end = info.duration if last is None else last
     if not 0 <= first < min(end, info.duration):
         raise SplitclipError(f"--from {first:g} --to {end:g} is not a part of this {info.duration:.0f} second video.")
+    # A part has a picture of its own: the camera is often somewhere else than in the rest of the video.
+    look = folder / (LOOK if last is None else f"look-{first:g}-{last:g}.jpg")
+    if not look.is_file():
+        part = (0.0, info.duration) if last is None else (first, min(end, info.duration))
+        look_sheet(video, info.width, info.height, *part, look)
+
     rows, overview = _lines(cues, first, end), False
     if last is None and sum(len(text.encode()) + 1 for _, text in rows) > page:
         rows, overview = _overview(cues, first, end), True
@@ -197,10 +209,12 @@ def brief(
 
 
 _NUM = r"((?:\d+:){0,2}\d+(?:\.\d+)?)"
-_CUT = re.compile(rf"CUT\s+{_NUM}\s*[-–—~]\s*{_NUM}\s*", re.I)
-_BOX = re.compile(r"(CAM|SCREEN)\s+(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*", re.I)
+_CUT = re.compile(rf"CUT\s+{_NUM}\s*[-–—~]\s*{_NUM}\s*(.*)", re.I)
+_BOX = re.compile(r"(CAM|SCREEN|BOX)\s+(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*", re.I)
+_BOX_KEYS = {"CAM": "cam_crop", "SCREEN": "scr_crop", "BOX": "pic_crop"}
 _COVER = re.compile(rf"COVER\s+{_NUM}\s*", re.I)
 _LINE = re.compile(r"(\d+)\s*([*!]?)\s*[|｜](.*)")
+_HAN, _KANA = re.compile(r"[\u3400-\u9fff]"), re.compile(r"[\u3040-\u30ff]")
 
 
 def clock(text: str) -> float:
@@ -211,26 +225,57 @@ def clock(text: str) -> float:
     return total
 
 
-def read_answer(text: str, spec: dict[str, Any], cues: list[srt.Cue]) -> dict[str, Any]:
-    """Turn an answer into a project that `build_spec` understands."""
-    rows = [
+def _picture(text: str) -> dict[str, Any] | None:
+    """The layout and boxes that FIT, BOX, or CAM and SCREEN ask for. None if the text is something else."""
+    if text.upper() in ("", "FIT"):
+        return {"layout": "fit"} if text else {}
+    boxes = {_BOX_KEYS[m[1].upper()]: [int(n) for n in m.groups()[1:]] for m in _BOX.finditer(text)}
+    if not boxes or _BOX.sub("", text):
+        return None
+    return {"layout": "crop" if "pic_crop" in boxes else "split", **boxes}
+
+
+def _same_language(rows: list[dict[str, Any]]) -> bool:
+    """Whether the texts in an answer are in the language of the video, so that they correct its lines."""
+
+    def alike(a: str, b: str) -> bool:
+        if all(_HAN.search(x) and not _KANA.search(x) for x in (a, b)):
+            return True
+        # Word by word: Spanish and Portuguese share most letters, but not most words.
+        words = [re.findall(r"\w+", x.lower()) if " " in x else list(x.lower()) for x in (a, b)]
+        return SequenceMatcher(None, *words).ratio() > 0.6
+
+    pairs = [alike(r["text"], r["translation"]) for r in rows if r["text"] and r["translation"]]
+    return sum(pairs) * 2 > len(pairs)
+
+
+def _rows(cues: list[srt.Cue]) -> list[dict[str, Any]]:
+    return [
         {"start": c.start, "end": c.end, "text": " ".join(c.lines), "translation": "", "emphasis": "normal"}
         for c in cues
     ]
-    project: dict[str, Any] = {"id": spec["id"], "video": spec["src"], "cues": rows, "segments": [], "swap": True}
+
+
+def read_answer(text: str, spec: dict[str, Any], cues: list[srt.Cue]) -> dict[str, Any]:
+    """Turn an answer into a project that `build_spec` understands."""
+    rows = _rows(cues)
+    project: dict[str, Any] = {"id": spec["id"], "video": spec["src"], "cues": rows, "segments": [], "size": "large"}
+    project |= {"layout": "fit", "single": False, "answered": []}
     problems: list[str] = []
     for n, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith(("#", "```")):
             continue
-        if m := _CUT.fullmatch(line):
-            project["segments"].append({"start": clock(m[1]), "end": clock(m[2])})
-        elif m := _BOX.fullmatch(line):
-            project["cam_crop" if m[1].upper() == "CAM" else "scr_crop"] = [int(x) for x in m.groups()[1:]]
+        if (m := _CUT.fullmatch(line)) and (look := _picture(m[3])) is not None:
+            project["segments"].append({"start": clock(m[1]), "end": clock(m[2]), **look})
+        elif look := _picture(line):
+            project |= look
         elif m := _COVER.fullmatch(line):
             project["cover_at"] = clock(m[1])
-        elif m := re.fullmatch(r"TOP\s+(original|translation)", line, re.I):
-            project["swap"] = m[1].lower() == "translation"
+        elif m := re.fullmatch(r"SIZE\s+(normal|large|huge)", line, re.I):
+            project["size"] = m[1].lower()
+        elif m := re.fullmatch(r"(TOP|ONLY)\s+(original|translation)", line, re.I):
+            project |= {"single": m[1].upper() == "ONLY", "swap": m[2].lower() == "translation"}
         elif m := _LINE.fullmatch(line):
             if not 1 <= int(m[1]) <= len(rows):
                 problems.append(f"line {n}: the transcript has no line {m[1]}")
@@ -243,20 +288,29 @@ def read_answer(text: str, spec: dict[str, Any], cues: list[srt.Cue]) -> dict[st
             if words == ["-"]:
                 row["text"] = row["translation"] = ""
                 continue
+            project["answered"].append(int(m[1]))
             row["translation"] = words[0]
             if len(words) == 2 and words[1]:
-                row["text"] = words[1]
+                row["text"] = "" if words[1] == "-" else words[1]
             row["emphasis"] = {"*": "gold", "!": "red"}.get(m[2], "normal")
         else:
             problems.append(f"line {n}: cannot read {line[:60]!r}")
     if not project["segments"]:
         problems.append("add at least one line like: CUT 12.5-31.0")
-    if ("cam_crop" in project) != ("scr_crop" in project):
-        problems.append("CAM and SCREEN only work together")
+    for part in project["segments"] or [project]:
+        if not all(part.get(box) or project.get(box) for box in BOXES[part.get("layout") or project["layout"]]):
+            problems.append("CAM and SCREEN only work together. For one box alone, use BOX x,y,w,h")
+            break
+    if "pic_crop" in project and ("cam_crop" in project or "scr_crop" in project):
+        problems.append("use BOX, or CAM and SCREEN. For both in one clip, write them on the CUT lines they belong to")
     if problems:
         raise SplitclipError("Cannot use this answer:\n" + "\n".join(f"  - {p}" for p in problems))
-    project["layout"] = "split" if "cam_crop" in project else "fit"
-    return project
+    both = project.get("swap") and not project["single"]  # TOP translation
+    project["corrected"] = not both and _same_language(rows)
+    if project["corrected"]:
+        for row in rows:
+            row |= {"text": row["translation"] or row["text"], "translation": ""}
+    return {"swap": True} | project
 
 
 def check_boxes(cam: list[int], screen: list[int], width: int, height: int) -> None:
@@ -299,22 +353,80 @@ class CutResult:
     notes: list[str] = field(default_factory=list)
 
 
-def check_sheet(outputs: list[tuple[Path, float]], out: Path) -> None:
-    """Frames from every finished shape in one picture, small enough to be cheap to look at."""
+def box_changes(shot: Shot, info: MediaInfo) -> list[float]:
+    """Seconds after the start of a shot where its camera box suddenly holds another picture.
+
+    Streams and edited videos often enlarge the camera or cut away from it, and the box stays where it was. Then the
+    picture is unlike the one 0.2 s before, and much lighter or darker. A cut within the same room, chat and a person
+    who moves stay below these limits. In a dark room it finds nothing.
+    """
+    w, h, lag = 32, 24, FPS // 5
+    left, top, width, height = shot.cam_crop or shot.pic_crop or (0, 0, info.width, info.height)
+    with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
+        look = f"{','.join(upright(info, Path(tmp)))},crop={width}:{height}:{left}:{top}"
+        ffmpeg(
+            "-ss", f"{shot.start:.3f}", "-t", f"{shot.duration:.3f}", "-i", shot.src.resolve(), "-filter_complex",
+            f"[0:v:{info.stream}]fps={FPS}:start_time=0,{look},scale={w}:{h}:flags=area,format=gray[v]",
+            "-map", "[v]", "-f", "rawvideo", "box.raw", cwd=Path(tmp),
+        )  # fmt: skip
+        data = (Path(tmp) / "box.raw").read_bytes()
+    pictures = [data[i : i + w * h] for i in range(0, len(data), w * h)]
+    found: list[float] = []
+    for n, (a, b) in enumerate(zip(pictures, pictures[lag:], strict=False), lag):
+        if sum(abs(x - y) for x, y in zip(a, b, strict=True)) < 40 * w * h:
+            continue
+        one_colour = min(a) == max(a) or min(b) == max(b)
+        if (one_colour or statistics.correlation(a, b) < 0.3) and (not found or n / FPS - found[-1] > 1):
+            found.append(n / FPS)
+    return found
+
+
+def moments(spec: Spec, extra: list[float]) -> list[float]:
+    """When to look at a finished clip: each gold or red line, each part without one, and never 8 seconds apart."""
+    times, at = extra[:], 0.0
+    for shot in spec.shots:
+        loud = [(s.start + min(s.end, shot.duration)) / 2 for s in shot.subs if s.emphasis != "normal"]
+        times += [at + t for t in loud or [shot.duration / 2]]
+        at += shot.duration
+    while True:
+        edges = [0.0, *sorted(times), at]
+        a, b = max(zip(edges, edges[1:], strict=False), key=lambda gap: gap[1] - gap[0])
+        if b - a < 8 and len(times) % ROW == 0:  # an empty place in a row costs as much as a picture
+            return sorted(times)
+        times.append((a + b) / 2)
+
+
+def _in_video(spec: Spec, at: float) -> float:
+    """The second in the source video that is on screen at a moment of the clip."""
+    for shot in spec.shots:
+        if at < shot.duration:
+            break
+        at -= shot.duration
+    return shot.start + at
+
+
+def check_sheet(spec: Spec, times: list[float], videos: list[Path], out: Path) -> None:
+    """Small frames from every finished shape in one picture. The number on each is its second in the source video."""
     strips = []
-    for video, duration in outputs:
-        info = probe(video)
-        count = 2 if info.width > info.height else 4
-        size = (1080 // count, round(1080 / count * info.height / info.width))
-        strip = Image.new("RGB", (1080, size[1]))
-        for i in range(count):
-            frame = out.with_name(f".check{i}.jpg")
+    for n, video in enumerate(videos):
+        info, wanted, columns = probe(video), times, ROW
+        if info.width > info.height:
+            columns = ROW // 2
+            if n and all(shot.layout != "crop" for shot in spec.shots):  # the whole picture: no box can be wrong
+                wanted = times[len(times) // 6 :: len(times) // 3][:3]
+        w, h = 1080 // columns, round(1080 / columns * info.height / info.width)
+        strip = Image.new("RGB", (1080, h * -(-len(wanted) // columns)))
+        draw, font = ImageDraw.Draw(strip), fonts.load(13)
+        for i, at in enumerate(wanted):
+            frame, (x, y) = out.with_name(f".check{i}.jpg"), (i % columns * w, i // columns * h)
             try:
-                grab_frame(video, duration * (i + 0.5) / count, frame, quality=3)
+                grab_frame(video, at, frame, 3, info)
                 with Image.open(frame) as im:
-                    strip.paste(im.convert("RGB").resize(size), (i * size[0], 0))
+                    strip.paste(im.convert("RGB").resize((w, h)), (x, y))
             finally:
                 frame.unlink(missing_ok=True)
+            label = f"{_in_video(spec, at):.1f}"
+            draw.text((x + 4, y + 3), label, font=font, fill=(255, 224, 92), stroke_width=2, stroke_fill="black")
         strips.append(strip)
     sheet = Image.new("RGB", (1080, sum(s.height for s in strips)))
     y = 0
@@ -324,8 +436,8 @@ def check_sheet(outputs: list[tuple[Path, float]], out: Path) -> None:
     sheet.save(out, quality=82)
 
 
-def _numbers(numbers: list[int]) -> str:
-    return ", ".join(map(str, numbers[:12])) + (" and more" if len(numbers) > 12 else "")
+def _some(things: list[Any]) -> str:
+    return ", ".join(map(str, things[:12])) + (" and more" if len(things) > 12 else "")
 
 
 def _slips(project: dict[str, Any]) -> tuple[list[str], list[str]]:
@@ -334,18 +446,60 @@ def _slips(project: dict[str, Any]) -> tuple[list[str], list[str]]:
     for n, cue in enumerate(project["cues"], 1):
         shown = max(min(cue["end"], s["end"]) - max(cue["start"], s["start"]) for s in project["segments"])
         kept = shown >= min(0.3, (cue["end"] - cue["start"]) / 2)
-        if cue["translation"] and not kept:
+        if n in project["answered"] and not kept:
             outside.append(n)
         if cue["text"] and not cue["translation"] and kept:
             inside.append(n)
     problems, notes = [], []
     if outside:
         cues = [project["cues"][n - 1] for n in outside]
-        where = f"line {_numbers(outside)} at {cues[0]['start']:.1f}-{cues[-1]['end']:.1f}"
-        problems.append(f"translated, but outside the cut: {where}. Extend CUT or fix the numbers")
+        where = f"line {_some(outside)} at {cues[0]['start']:.1f}-{cues[-1]['end']:.1f}"
+        problems.append(f"your answer has words for {where}, outside the cut. Extend CUT or fix the numbers")
     if inside and any(c["translation"] for c in project["cues"]):
-        notes.append(f"no translation for lines {_numbers(inside)}")
+        notes.append(f"no translation for lines {_some(inside)}")
+    if project["corrected"]:
+        notes.append(
+            "your lines are in the language of the video, so they replaced its lines. To show both: TOP translation"
+        )
     return problems, notes
+
+
+def _repeats(spec: Spec) -> list[str]:
+    notes = []
+    for i, a in enumerate(spec.shots):
+        for b in spec.shots[i + 1 :]:
+            start, end = max(a.start, b.start), min(a.end, b.end)
+            if a.src == b.src and end - start > 0.1:
+                notes.append(f"{start:.1f}-{end:.1f} is in the clip twice")
+    return notes
+
+
+def _look_for_changes(spec: Spec, infos: dict[Path, MediaInfo], wide: bool) -> tuple[list[float], list[str], list[str]]:
+    """Moments of the clip just after a box got another picture, as times, problems and notes."""
+    after, cam, box, at = [], [], [], 0.0
+    for shot in spec.shots:
+        if shot.pic_crop or (shot.cam_crop and not wide):  # a wide clip shows the whole picture instead of the camera
+            for change in box_changes(shot, infos[shot.src]):
+                after.append(at + min(change + 0.3, shot.duration - 0.05))
+                (box if shot.pic_crop else cam).append(f"{shot.start + change:.2f}")
+        at += shot.duration
+    fix = "If the face is gone after that, start a new CUT there with its own boxes"
+    problems = [f"CAM suddenly holds another picture at {_some(cam)}. {fix}"] if cam else []
+    notes = [f"BOX suddenly holds another picture at {_some(box)}"] if box else []  # in a game that is ordinary
+    return after[:ROW], problems, notes
+
+
+def _fill_screens(data: dict[str, Any], spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas) -> dict[str, Any]:
+    """The same spec with larger SCREEN boxes, where the panel of this shape has room for more of the picture."""
+    if canvas.wide:
+        return data
+    shots, panel = [], canvas.split()[2]
+    for raw, shot in zip(data["shots"], spec.shots, strict=True):
+        if shot.cam_crop and shot.scr_crop:
+            info, cam, screen = infos[shot.src], list(shot.cam_crop), list(shot.scr_crop)
+            raw = raw | {"scr_crop": grow(screen, canvas.width / panel.height, info.width, info.height, cam)}
+        shots.append(raw)
+    return data | {"shots": shots}
 
 
 def cut(
@@ -356,36 +510,47 @@ def cut(
     name: str = "",
     log: Callable[[str], None] = lambda _: None,
 ) -> CutResult:
-    """Build the spec from an answer, render every shape, check them, and draw one picture of the result."""
+    """Build the spec from an answer, render every shape, check them, and draw one picture of the result.
+
+    Instead of an answer it takes a cut.json, which somebody may have edited, and makes the same files again.
+    """
     old, cues = _load(folder)
-    project = read_answer(answer, old, cues)
-    if name:
-        project["id"] = safe_id(name)
-    data = build_spec(project)
-    infos = check_sources(parse_spec(data, folder.resolve()), probe)  # report mistakes before the slow part
-    info = next(iter(infos.values()))
-    if project["layout"] == "split":
-        check_boxes(project["cam_crop"], project["scr_crop"], info.width, info.height)
+    if answer.lstrip().startswith("{"):
+        project = None
+        try:
+            data = json.loads(answer)
+        except ValueError as e:
+            raise SplitclipError(f"The JSON has a mistake: {e}") from e
+    else:
+        project = read_answer(answer, old, cues) | {"id": safe_id(name) if name else old["id"]}
+        data = build_spec(project)
+    spec = parse_spec(data, folder.resolve())
+    if spec.cover_at is None and (cover := _first_words(spec)) is not None:
+        data["cover_at"] = cover
+    infos = check_sources(spec, probe)  # report mistakes before the slow part
+    for shot in spec.shots:
+        if shot.cam_crop and shot.scr_crop:
+            check_boxes(shot.cam_crop, shot.scr_crop, infos[shot.src].width, infos[shot.src].height)
     known = (folder / ORIGIN).read_text().split()[:1] if (folder / ORIGIN).is_file() else []
     if known and Path(old["src"]).is_absolute() and known != [origin(old["src"])]:
         raise SplitclipError("The video changed after its transcript was made. Run `splitclip brief` on it again.")
-    # Its own file: spec.json may hold somebody's hand edits.
-    (folder / "cut.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Files of their own, for each clip: spec.json may hold somebody's hand edits.
+    stem, prefix = (file_name(name), f"{file_name(name)}.") if name else (spec.id, "")
+    if project:
+        (folder / f"{prefix}{ANSWER}").write_text(answer, encoding="utf-8")
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    (folder / f"{prefix}{CUT}").write_text(text, encoding="utf-8")
     outputs, problems = [], []
     for ratio in ratios:
-        shaped, canvas = dict(project), Canvas.of(ratio)
-        if project["layout"] == "split" and not canvas.wide:
-            panel = canvas.split()[2]
-            box = project["scr_crop"]
-            shaped["scr_crop"] = grow(box, canvas.width / panel.height, info.width, info.height, project["cam_crop"])
-        spec = parse_spec(build_spec(shaped), folder.resolve())
-        done = render(spec, out_dir, log, ratio, f"{spec.id}-{ratio.replace(':', 'x')}")
+        shaped = parse_spec(_fill_screens(data, spec, infos, Canvas.of(ratio)), folder.resolve())
+        done = render(shaped, out_dir, log, ratio, f"{stem}-{ratio.replace(':', 'x')}")
         outputs.append(done)
         problems += [f"{done.video.name}: {p}" for p in audit(done.video).problems]
-    check = out_dir / f"{spec.id}.{CHECK}"
-    check_sheet([(o.video, o.duration) for o in outputs], check)
-    slips, notes = _slips(project)
-    return CutResult(spec.duration, check, outputs, slips + problems, notes)
+    check = out_dir / f"{stem}.{CHECK}"
+    changes, moved, notes = _look_for_changes(spec, infos, all(Canvas.of(r).wide for r in ratios))
+    check_sheet(spec, moments(spec, changes), [o.video for o in outputs], check)
+    slips, more = _slips(project) if project else ([], [])
+    return CutResult(spec.duration, check, outputs, slips + moved + problems, more + notes + _repeats(spec))
 
 
 def describe(result: CutResult) -> str:
@@ -395,3 +560,14 @@ def describe(result: CutResult) -> str:
     rows += [f"problem: {p}" for p in result.problems] or ["checks: no problems"]
     rows += [f"note: {n}" for n in result.notes]
     return "\n".join([*rows, f"Look at this one picture: {result.check}"])
+
+
+def for_editor(folder: Path) -> tuple[Path, dict[str, Any]]:
+    """The video of a folder that `brief` made, and what the editor needs to go on with the newest answer."""
+    spec, cues = _load(folder)
+    project: dict[str, Any] = {"cues": _rows(cues)}
+    if answers := sorted(folder.glob(f"*{ANSWER}"), key=lambda p: p.stat().st_mtime):
+        project = read_answer(answers[-1].read_text(encoding="utf-8-sig"), spec, cues) | {"picked": True}
+    project["cues"] = [c for c in project["cues"] if c["text"] or c["translation"]]  # without the hidden lines
+    fields = {k: v for k, v in project.items() if k in ("cover_at", *EDITABLE)}
+    return (folder / spec["src"]).resolve(), fields

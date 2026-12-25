@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from . import __version__, app
-from .audit import audit, doctor
-from .brief import brief, clock, cut, describe
+from .audit import audit, checkup
+from .brief import brief, clock, cut, describe, for_editor
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
@@ -43,9 +43,9 @@ def _files(result: Any) -> str:
 
 
 def _doctor(args: argparse.Namespace) -> int:
-    rows = doctor()
+    rows = checkup()
     data = [dict(zip(("name", "required", "ok", "detail"), r, strict=True)) for r in rows]
-    marks = [("ok" if r["ok"] else "MISSING" if r["required"] else "optional") for r in data]
+    marks = [("ok" if r["ok"] else "PROBLEM" if r["required"] else "optional") for r in data]
     text = "\n".join(f"{m:<9}{r['name']:<12}{r['detail']}" for m, r in zip(marks, data, strict=True))
     _emit(data, args.json, text)
     return int(any(r["required"] and not r["ok"] for r in data))
@@ -109,7 +109,21 @@ def _render(args: argparse.Namespace) -> int:
     return 0
 
 
+def _is_brief(path: str) -> bool:
+    return bool(path) and (Path(path) / "spec.json").is_file()
+
+
+def _open_brief(folder: Path) -> str:
+    """Make an editor project out of what an agent made, and return its id."""
+    video, fields = for_editor(folder)
+    probe(video)  # fail before making a folder
+    studio = app.Studio(app.home())
+    return studio.create(studio.new_folder(folder.resolve().name), video, video.name, **fields)["id"]
+
+
 def _ui(args: argparse.Namespace) -> int:
+    pid = _open_brief(Path(args.video)) if _is_brief(args.video) else ""
+
     def announce(url: str, new: bool) -> None:
         text = (
             f"splitclip is open at {url}\n"
@@ -124,7 +138,7 @@ def _ui(args: argparse.Namespace) -> int:
             text = f"splitclip was open already: {url}\nsplitclip 本来就开着，已经在浏览器里打开。原来那个窗口别关。"
         print(json.dumps({"url": url}) if args.json else text, flush=True)
 
-    app.serve(args.video, args.port, not args.no_browser, args.idle, announce)
+    app.serve("" if pid else args.video, args.port, not args.no_browser, args.idle, announce, pid)
     return 0
 
 
@@ -189,12 +203,12 @@ def build_parser() -> argparse.ArgumentParser:
         )  # fmt: skip
 
     p = command("ui", _ui, "open the editor in your browser (default)")
-    p.add_argument("video", nargs="?", default="", help="video file to open")
+    p.add_argument("video", nargs="?", default="", help="video file, or a folder that `brief` made, to open")
     p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
     p.add_argument("--no-browser", action="store_true", help="print the link without opening it")
     p.add_argument("--idle", type=float, default=0, metavar="MINUTES", help="stop when no page has been open this long")
 
-    command("doctor", _doctor, "check ffmpeg, fonts and optional tools")
+    command("doctor", _doctor, "check ffmpeg, fonts, the speech model and optional tools")
 
     p = command("demo", _demo, "draw a sample video and render a clip from it")
     p.add_argument("-o", "--out", type=Path, default=Path("splitclip-demo"), help="output folder")
@@ -252,10 +266,10 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = build_parser()
     argv = sys.argv[1:] if argv is None else argv
-    # `splitclip` and `splitclip video.mp4` open the editor.
-    if not argv or (not argv[0].startswith("-") and argv[0] not in COMMANDS and Path(argv[0]).is_file()):
+    # `splitclip`, `splitclip video.mp4` and `splitclip clips/talk` open the editor.
+    if not argv or (argv[0] not in COMMANDS and (Path(argv[0]).is_file() or _is_brief(argv[0]))):
         argv = ["ui", *argv]
-    if argv and argv[0] not in COMMANDS and not argv[0].startswith("-") and re.search(r"[./\\]", argv[0]):
+    if argv[0] not in COMMANDS and not argv[0].startswith("-") and re.search(r"[./\\]", argv[0]):
         link = "To use a link, open the editor and paste it, or run `splitclip brief LINK`."
         print("error: " + (link if is_url(argv[0]) else f"Video not found: {argv[0]}"), file=sys.stderr)
         return 2

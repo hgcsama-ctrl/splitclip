@@ -10,10 +10,15 @@ import pytest
 from PIL import Image
 
 from splitclip import srt
-from splitclip.brief import _overview, brief, check_boxes, grow, read_answer
+from splitclip.app import build_spec
+from splitclip.audit import checkup
+from splitclip.brief import _overview, box_changes, brief, check_boxes, grow, moments, read_answer
 from splitclip.cli import main
 from splitclip.demo import write_demo
 from splitclip.errors import SplitclipError
+from splitclip.ingest import _why, file_name
+from splitclip.media import ffmpeg, probe
+from splitclip.spec import Shot, parse_spec
 
 CUES = [srt.Cue(1.0, 2.0, ("Hello there.",)), srt.Cue(2.0, 4.0, ("Full send.",)), srt.Cue(5.0, 6.0, ("Bye.",))]
 SPEC = {"id": "talk", "src": "talk.mp4"}
@@ -38,6 +43,62 @@ def test_answer_becomes_a_project():
     assert [c["translation"] for c in p["cues"]] == ["你好", "全部拉满", ""]
     assert p["cues"][1]["text"] == "Full SEND." and p["cues"][1]["emphasis"] == "gold"
     assert p["cues"][2]["text"] == ""
+
+
+def test_a_part_can_have_its_own_picture():
+    answer = "CAM 0,0,100,100\nSCREEN 100,0,200,200\nCUT 1-2\nCUT 2-3 fit\nCUT 3-4 CAM 5,5,50,50\nCUT 4-5 BOX 9,9,90,90"
+    shots = build_spec(read_answer(answer, SPEC, CUES))["shots"]
+    assert [s.get("layout", "split") for s in shots] == ["split", "fit", "split", "crop"]
+    assert shots[2]["cam_crop"] == [5, 5, 50, 50] and shots[2]["scr_crop"] == [100, 0, 200, 200]
+    assert shots[3]["pic_crop"] == [9, 9, 90, 90] and "cam_crop" not in shots[1]
+    for wrong in ("CUT 1-2 SCREEN 1,2,30,40", "CUT 1-2\nBOX 1,2,30,40\nCAM 1,2,30,40", "CUT 1-2 CAM 1,2"):
+        with pytest.raises(SplitclipError):
+            read_answer(wrong, SPEC, CUES)
+
+
+def test_size_and_languages():
+    def first(answer):
+        spec = build_spec(read_answer("CUT 1-4\n1|你好\n" + answer, SPEC, CUES))
+        return spec["subtitle_size"], spec["shots"][0]["subs"][0]
+
+    assert first("") == ("large", {"start": 0.0, "end": 1.0, "text": "你好", "translation": "Hello there."})
+    assert first("SIZE huge\nONLY translation") == ("huge", {"start": 0.0, "end": 1.0, "text": "你好"})
+    assert first("ONLY original")[1]["text"] == "Hello there." and "translation" not in first("ONLY original")[1]
+    assert first("TOP original")[1]["text"] == "Hello there."
+
+
+@pytest.mark.parametrize(
+    ("heard", "answer", "text"),
+    [
+        ("我用减硬作视频", "1|我用剪映做视频", "我用剪映做视频"),
+        ("I bought it for tree fiddy", "1|I bought it for three fifty", "I bought it for three fifty"),
+        ("我用减硬作视频", "1||我用剪映做视频", "我用剪映做视频"),
+        ("Vamos a la playa mañana", "1|Vamos à praia amanhã", "Vamos à praia amanhã / Vamos a la playa mañana"),
+        ("これは私の本です", "1|这是我的书", "这是我的书 / これは私の本です"),
+        ("我用减硬作视频", "TOP translation\n1|我用剪映做视频", "我用剪映做视频 / 我用减硬作视频"),
+    ],
+)
+def test_a_corrected_line_replaces_the_wrong_one(heard, answer, text):
+    spec = build_spec(read_answer(f"CUT 1-2\n{answer}", SPEC, [srt.Cue(1.0, 2.0, (heard,))]))
+    sub = spec["shots"][0]["subs"][0]
+    assert " / ".join(filter(None, (sub["text"], sub.get("translation")))) == text
+
+
+def test_the_check_shows_every_part_and_every_gold_line():
+    answer = "CUT 0-4\nCUT 5-6\nCUT 10-30\n1!|x\n2*|y"
+    spec = parse_spec(build_spec(read_answer(answer, SPEC, CUES)))
+    times = moments(spec, [7.0])
+    assert {1.5, 3.0, 4.5, 7.0} <= set(times)  # line 1, line 2, the short part, and a moment somebody asked for
+    assert len(times) % 6 == 0 and max(b - a for a, b in zip([0, *times], [*times, 25], strict=True)) < 8
+
+
+def test_a_box_that_loses_its_picture_is_found(tmp_path):
+    parts = ("testsrc=s=320x240:r=30:d=1", "testsrc=s=320x240:r=30:d=1", "smptebars=s=320x240:r=30:d=1")
+    inputs = [x for part in parts for x in ("-f", "lavfi", "-i", part)]
+    video = tmp_path / "v.mp4"
+    ffmpeg(*inputs, "-filter_complex", "concat=n=3", "-pix_fmt", "yuv420p", video)
+    changes = box_changes(Shot("1", video, 0.0, 3.0, "crop", pic_crop=(0, 0, 160, 160)), probe(video))
+    assert changes == [2.0]  # and nothing at 1.0, where the same picture starts again
 
 
 def test_every_mistake_is_reported_at_once():
@@ -81,6 +142,13 @@ def test_cut_renders_checks_and_draws_one_picture(tmp_path, capsys):
     spec = json.loads((folder / "cut.json").read_text(encoding="utf-8"))
     assert spec["shots"][0]["subs"][0]["start"] == 0.0  # source time became clip time
     assert spec["shots"][0]["subs"][1]["emphasis"] == "gold"
+    assert spec["subtitle_size"] == "large" and spec["cover_at"] < 1  # the first words, as in the editor
+    # The same command takes the edited file and makes the same clip again, without a second one beside it.
+    spec["shots"].append(spec["shots"][0] | {"start": 3, "subs": []})
+    (folder / "cut.json").write_text(json.dumps(spec), encoding="utf-8")
+    assert main(["cut", str(folder), str(folder / "cut.json"), "-o", str(out), "--for", "douyin"]) == 0
+    assert "note: 3.0-4.0 is in the clip twice" in capsys.readouterr().out
+    assert len(list(out.glob("*.mp4"))) == 2 and probe(out / "talk-9x16.mp4").duration > 3.9
 
 
 def test_cut_explains_a_bad_answer(tmp_path, capsys):
@@ -133,7 +201,7 @@ def test_slipped_line_numbers_are_mentioned(tmp_path, capsys, monkeypatch):
     assert main([*args, "--name", "one"]) == 1 and main([*args, "--name", "two"]) == 1
     text = capsys.readouterr().out
     assert "note: no translation for lines 2" in text
-    assert "problem: translated, but outside the cut: line 3 at" in text
+    assert "problem: your answer has words for line 3 at 5.0-6.0, outside the cut" in text
     assert {p.name for p in (tmp_path / "50%d out").glob("*.mp4")} == {"one-9x16.mp4", "two-9x16.mp4"}
 
 
@@ -157,3 +225,50 @@ def test_boxes_grow_instead_of_losing_their_sides():
     assert grow([500, 60, 1370, 960], 1.22, 1920, 1080, cam) == [500, 0, 1370, 1080]
     assert grow([0, 0, 600, 600], 2.0, 1920, 1080, [1000, 600, 100, 100]) == [0, 0, 1200, 600]
     assert grow([480, 700, 400, 380], 2.0, 1920, 1080, cam) == [480, 700, 400, 380]  # would run into the camera
+
+
+def test_names_keep_the_letters_of_every_language():
+    assert file_name("打工") != file_name("离谱")
+    assert file_name(" 给AI打工：第1集/a?.mp4 ") == "给AI打工-第1集-a-.mp4"
+    assert file_name("Cafe\u0301") == "Café" and file_name("part-2") == "part-2" and file_name("con") == "clip-con"
+    with pytest.raises(SplitclipError, match="part-2"):
+        file_name("？！")
+
+
+def test_the_editor_goes_on_with_the_answer_of_an_agent(tmp_path, monkeypatch, capsys):
+    folder = prepared(tmp_path, CUES)
+    (tmp_path / "a.txt").write_text("CUT 1-2 BOX 10,10,300,300\nCUT 2-4\n1|你好\n3|-\n", encoding="utf-8")
+    assert main(["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "out"), "--name", "打工"]) == 0
+    assert (tmp_path / "out" / "打工-9x16.mp4").is_file()
+    monkeypatch.setenv("SPLITCLIP_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr("splitclip.app.serve", lambda v, port, browser, idle, announce: announce(f"[{v}]/#key=x"))
+    capsys.readouterr()
+    assert main([str(folder), "--no-browser", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["url"] == "[]/#key=x&project=talk"
+    project = json.loads((tmp_path / "home" / "talk" / "project.json").read_text(encoding="utf-8"))
+    assert [(c["text"], c["translation"]) for c in project["cues"]] == [("Hello there.", "你好"), ("Full send.", "")]
+    assert project["segments"][0] == {"start": 1.0, "end": 2.0, "layout": "crop", "pic_crop": [10, 10, 300, 300]}
+    assert project["swap"] and project["picked"] and Path(project["video"]).is_file()
+
+
+@pytest.mark.parametrize(
+    ("said", "help_"),
+    [
+        ("ERROR: [Instagram] ab: empty response. Use --cookies-from-browser or --cookies for login", "wants a login"),
+        ("ERROR: [Douyin] 1: Fresh cookies (not necessarily logged in) are needed", "wants a login"),
+        ("WARNING: x\nERROR: [generic] Unable to download: <urlopen error getaddrinfo failed>", "Check your internet"),
+        ("ERROR: Unsupported URL: https://example.com/", "no video that splitclip can open"),
+        ("ERROR: [BiliBili] 1: HTTP Error 412: Precondition Failed", "did not give out this video"),
+    ],
+)
+def test_a_failed_download_says_what_to_do(said, help_):
+    text = _why(said)
+    assert help_ in text and "--cookies" not in text and text.count("\n") == 1
+
+
+def test_doctor_notices_an_ffmpeg_that_lacks_something(monkeypatch):
+    rows = {name: (ok, detail) for name, _, ok, detail in checkup()}
+    assert rows["ffmpeg"][0] and rows["splitclip"][0] and "GB free" in rows["disk"][1]
+    monkeypatch.setattr("splitclip.audit.TRIAL", "color=s=64x64,no_such_filter[v];sine[s]")
+    rows = {name: (ok, detail) for name, _, ok, detail in checkup()}
+    assert not rows["ffmpeg"][0] and "no_such_filter" in rows["ffmpeg"][1]

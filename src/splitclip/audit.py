@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import srt
+from . import __version__, srt
+from .errors import SplitclipError
 from .formats import SIZES
 from .media import MediaInfo, downloader, find_ffmpeg, probe, require, run
 
@@ -14,6 +17,14 @@ BLACK_SECONDS = 0.5
 SILENCE_SECONDS = 2.0
 FREEZE_SECONDS = 4.0
 LOUDNESS = (-20.0, -10.0)
+# A blink of made-up video that goes through what rendering and checking need from ffmpeg.
+TRIAL = (
+    "color=s=64x64:r=30:d=0.2,tpad=stop_duration=0.1,trim=start=0.1,setpts=PTS-STARTPTS,format=gbrp10le,lut3d,"
+    "setparams=color_trc=bt709,split[a][b];[b]crop=32:32,scale=48:48,hue=s=0,eq=contrast=1.2[c];"
+    "[a][c]overlay,blackdetect,freezedetect,format=yuv420p[v];"
+    "sine=d=0.2,apad=pad_dur=0.1,atrim=0:0.2,asetpts=PTS-STARTPTS,afade=d=0.02,loudnorm,silencedetect,ebur128,"
+    "aresample=48000[s]"
+)
 
 
 @dataclass
@@ -89,7 +100,6 @@ def audit(video: Path, subtitles: Path | None = None) -> AuditReport:
 def doctor() -> list[tuple[str, bool, bool, str]]:
     """Rows of (name, required, ok, detail)."""
     from . import fonts, speech
-    from .errors import SplitclipError
 
     path = find_ffmpeg()
     rows = [("ffmpeg", True, bool(path), path or "reinstall splitclip, or install ffmpeg yourself")]
@@ -103,3 +113,32 @@ def doctor() -> list[tuple[str, bool, bool, str]]:
     except SplitclipError as e:
         rows.append(("font", True, False, str(e)))
     return rows
+
+
+def _try_ffmpeg() -> str:
+    """The reason why ffmpeg can't make a clip, or an empty string."""
+    cmd = [require("ffmpeg"), "-nostdin", "-v", "error", "-filter_complex", TRIAL, "-map", "[v]", "-map", "[s]"]
+    try:
+        done = run([*cmd, "-c:v", "libx264", "-c:a", "aac", "-f", "null", "-"], check=False)
+    except SplitclipError as e:
+        return str(e)
+    return next(iter(done.stderr.strip().splitlines()), "it stops at once") if done.returncode else ""
+
+
+def checkup() -> list[tuple[str, bool, bool, str]]:
+    """`doctor` for the terminal: it also tries ffmpeg and looks at the model and the disk. It needs no network."""
+    from . import speech
+
+    rows = doctor()
+    if rows[0][2] and (error := _try_ffmpeg()):
+        detail = f"{rows[0][3]} does not work: {error}. Update it or remove it: splitclip brings its own"
+        rows[0] = ("ffmpeg", True, False, detail)
+    if speech.engine():
+        model = os.environ.get(speech.MODEL_ENV) or speech.DEFAULT_MODEL
+        size = " (about 500 MB)" if model == speech.DEFAULT_MODEL else ""
+        ready = speech.ready()
+        detail = f"{model}, on this computer" if ready else f"{model}: the first transcript downloads it{size}"
+        rows.append(("model", False, ready, detail))
+    free = shutil.disk_usage(Path.home()).free / 1e9
+    rows.append(("disk", True, free > 2, f"{free:.0f} GB free" + ("" if free > 2 else ". Make room for at least 2 GB")))
+    return [("splitclip", True, True, __version__), *rows]

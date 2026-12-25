@@ -10,6 +10,7 @@ import contextlib
 import json
 import mimetypes
 import os
+import platform
 import re
 import secrets
 import shutil
@@ -33,10 +34,11 @@ from .errors import Cancelled, Conflict, SplitclipError
 from .formats import PLATFORMS, SIZES, resolve
 from .ingest import download, name_of, safe_id
 from .media import cancel_with, check_cancelled, ffmpeg, grab_frame, probe, upright
-from .render import render
-from .spec import DEFAULT_MAX_DURATION, Spec, parse_spec
+from .render import render, render_clean
+from .spec import DEFAULT_MAX_DURATION, Spec, load_spec, parse_spec
 
 HOME_ENV = "SPLITCLIP_HOME"
+APP_ENV = "SPLITCLIP_APP"  # set by the Windows app, where nobody has opened a terminal
 KEY_HEADER = "X-Splitclip-Key"
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "formats", "swap", "single", "size",
@@ -150,6 +152,7 @@ class Studio:
         self.lock = threading.Lock()
         self.stops: dict[str, threading.Event] = {}
         self.heavy = threading.Lock()  # one transcription or render at a time
+        self.trouble = ""  # the last thing that went wrong, for `report`
 
     def folder(self, pid: str) -> Path:
         if safe_id(pid) != pid or not (self.root / pid / "project.json").is_file():
@@ -299,9 +302,11 @@ class Studio:
                 job.update(state="cancelled", error="Stopped")
             except SplitclipError as e:
                 job.update(state="failed", error=str(e))
+                self.trouble = f"{kind}: {e}"
             except Exception as e:  # show it in the page instead of losing it with the thread
                 traceback.print_exc()
                 job.update(state="failed", error=f"{type(e).__name__}: {e}")
+                self.trouble = f"{kind}: {traceback.format_exc()}"
 
         threading.Thread(target=body, daemon=True).start()
 
@@ -361,6 +366,7 @@ class Studio:
             try:
                 make(log, new, outputs)
                 out.mkdir(exist_ok=True)
+                shutil.rmtree(out / "clean", ignore_errors=True)  # it belongs to the clip that is replaced now
                 for file in new.iterdir():
                     file.replace(out / file.name)
             finally:
@@ -394,6 +400,52 @@ class Studio:
 
         self.start(pid, "export", work)
 
+    def clean(self, pid: str) -> None:
+        """The clip as it was last made, without subtitles in the picture, for another editor."""
+        project, folder = self.load(pid), self.folder(pid)
+        spec = load_spec(folder / "spec.json")
+
+        def work(log: Callable[[str], None]) -> list[str]:
+            files: list[Path] = []
+            shutil.rmtree(folder / "out" / "clean", ignore_errors=True)
+            for i, made in enumerate(project["outputs"], 1):
+                prefix = f"{made['ratio']} ({i}/{len(project['outputs'])}) " if len(project["outputs"]) > 1 else ""
+                name = Path(made["video"]).stem
+                files += render_clean(
+                    spec, folder / "out" / "clean", lambda m, p=prefix: log(p + m), made["ratio"], name
+                )
+            return [f.name for f in files]
+
+        self.start(pid, "clean", work)
+
+    def report(self, pid: str = "") -> str:
+        """What a helper needs to know, as text the user reads first. No names, words, paths or links."""
+        lines = [f"splitclip {__version__}{' (Windows app)' if os.environ.get(APP_ENV) else ''}", platform.platform()]
+        lines.append(f"Python {platform.python_version()}, {platform.machine()}, {os.cpu_count()} cores")
+        tools = [f"{name} {'ok' if ok else 'MISSING'}" for name, _, ok, _ in doctor()]
+        free = shutil.disk_usage(self.root if self.root.exists() else Path.home()).free / 1e9
+        lines.append(f"{', '.join(tools)}, model {'ok' if speech.ready() else 'not here yet'}, {free:.0f} GB free")
+        hidden = [(str(self.root), "[projects]"), (str(Path.home()), "~")]
+        if pid:
+            p = self.load(pid)
+            size = Path(p["video"]).stat().st_size / 1e6 if Path(p["video"]).is_file() else 0
+            lines.append(
+                f"video {Path(p['video']).suffix}, {p['width']}x{p['height']}, {p['duration']:.0f} s, {size:.0f} MB, "
+                f"sound {'yes' if p['has_audio'] else 'no'}, {len(p['cues'])} lines, {len(p['segments'])} parts, "
+                f"{p['layout']}, {' '.join(p['formats'])}"
+            )
+            hidden = [(p["video"], "[video]"), (Path(p["video"]).name, "[video]"), (p["name"], "[video]")] + hidden
+            hidden += [(pid, "[project]")]
+        trouble = "\n".join(self.trouble.strip().splitlines()[-14:])
+        for name, stand_in in hidden:
+            for spelling in {name, name.replace("\\", "\\\\"), name.replace("\\", "/")}:
+                if len(spelling) > 2:
+                    trouble = trouble.replace(spelling, stand_in)
+        trouble = re.sub(r"(split it up: ).*", r"\1[words]", trouble)
+        trouble = re.sub(r"(https?://[^/\s]+)\S*", r"\1/…", trouble)
+        trouble = re.sub(r"(?i)((?:[a-z]:)?[\\/]+users[\\/]+)[^\\/\s]+", r"\1…", trouble)
+        return "\n".join(lines + (["", "Last error:", trouble] if trouble else []))
+
     def cover(self, pid: str, at: float) -> None:
         """Use another moment of the finished clip as its cover, in every shape."""
         folder, project = self.folder(pid) / "out", self.load(pid)
@@ -425,9 +477,9 @@ class Studio:
         self.start(key, "download", work)
         return key
 
-    def reveal(self, pid: str) -> None:
-        folder = self.folder(pid) / "out"
-        folder.mkdir(exist_ok=True)
+    def reveal(self, pid: str, clean: bool = False) -> None:
+        folder = self.folder(pid) / "out" / ("clean" if clean else "")
+        folder.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(folder)
         else:
@@ -535,10 +587,12 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "version": __version__, "projects": studio.projects(), "tools": tools,
                     "platforms": PLATFORMS, "sizes": SIZES, "home": str(studio.root), "model": speech.ready(),
-                    "lacks": fonts.undrawable(),
+                    "lacks": fonts.undrawable(), "app": bool(os.environ.get(APP_ENV)),
                     "free": shutil.disk_usage(studio.root if studio.root.exists() else Path.home()).free,
                 }
             )  # fmt: skip
+        elif path == "/api/report":
+            self._json({"text": studio.report(query.get("project", ""))})
         elif path == "/api/ping":
             self._json({"ok": True})
         elif parts[:2] == ["api", "project"] and len(parts) == 3:
@@ -586,7 +640,9 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "export":
                 studio.export(pid, base, by)
             elif action == "reveal":
-                studio.reveal(pid)
+                studio.reveal(pid, bool(data.get("clean")))
+            elif action == "clean":
+                studio.clean(pid)
             elif action == "cover":
                 studio.cover(pid, float(data["at"]))
             elif action == "srt":

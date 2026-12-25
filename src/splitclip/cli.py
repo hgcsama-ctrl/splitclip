@@ -19,7 +19,7 @@ from .errors import SplitclipError
 from .formats import CHOICES, resolve
 from .ingest import ingest, is_url
 from .media import probe
-from .render import check_outputs, check_text, render
+from .render import check_outputs, check_text, render, render_clean
 from .skill import install_skill, skill_text
 from .spec import SpecError, check_sources, load_spec
 from .speech import MODEL_ENV
@@ -97,6 +97,10 @@ def _render(args: argparse.Namespace) -> int:
     names = [f"{spec.id}-{r.replace(':', 'x')}" for r in ratios] if len(ratios) > 1 else [spec.id]
     for name in names:  # check every shape before the first one is written
         check_outputs(spec, args.out, name)
+    if args.clean:
+        files = [f for r, n in zip(ratios, names, strict=True) for f in render_clean(spec, args.out, _log, r, n)]
+        _emit([str(f) for f in files], args.json, "\n".join(map(str, files)))
+        return 0
     results = [render(spec, args.out, _log, r, n) for r, n in zip(ratios, names, strict=True)]
     if len(results) == 1:
         _emit(results[0], args.json, _files(results[0]))
@@ -126,7 +130,14 @@ def _skill(args: argparse.Namespace) -> int:
         _emit({"skill": text}, args.json, text.rstrip())
         return 0
     paths = install_skill(text)
-    _emit([str(p) for p in paths], args.json, "\n".join(f"Installed {p}" for p in paths))
+    text = "\n".join(f"Installed {p}" for p in paths)
+    text += (
+        "\n\nReady. An agent that is already running can read the guide with `splitclip skill`."
+        " Then ask, for example:\n"
+        '  "Cut the funniest 30 seconds of stream.mp4 for Douyin, with Chinese subtitles."\n'
+        '  "把 talk.mp4 剪成 40 秒，配中文字幕，发抖音和 B 站用。"'
+    )
+    _emit([str(p) for p in paths], args.json, text)
     return 0
 
 
@@ -216,6 +227,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = command("render", _render, "render a spec to video, subtitles and cover")
     p.add_argument("spec", type=Path)
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
+    clean = "make a video without subtitles and one .srt per language, to go on in another editor"
+    p.add_argument("--clean", action="store_true", help=clean)
     base(p)
     platforms(p)
 

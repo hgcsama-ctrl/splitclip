@@ -128,8 +128,11 @@ def _samples(wav: Path) -> Any:
 
 
 def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], None]) -> list[srt.Cue]:
-    import ctranslate2
-    from faster_whisper import WhisperModel
+    try:
+        import ctranslate2
+        from faster_whisper import WhisperModel
+    except (ImportError, OSError) as e:  # a file is missing, or a virus scanner took it away
+        raise SplitclipError(f"The speech engine could not start: {e}") from e
 
     ctranslate2.set_log_level(logging.ERROR)  # it suggests other devices on every run
     try:
@@ -137,6 +140,8 @@ def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], N
         device = os.environ.get(DEVICE_ENV) or "cpu"
         loaded = WhisperModel(model, device=device, compute_type="auto")
     except Exception as e:
+        if os.path.isdir(model):
+            raise SplitclipError(f"Could not open the speech model in {model}: {e}") from e
         raise SplitclipError(
             f"Could not load the speech model {model!r}: {e}\n"
             "The first run downloads it from huggingface.co. If that site is blocked for you, "

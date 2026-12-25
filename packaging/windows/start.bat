@@ -6,6 +6,7 @@ if not exist "app\python\python.exe" goto zipped
 rem A short relative path: the speech engine cannot open folders with Chinese names.
 set "SPLITCLIP_WHISPER_MODEL=app\model"
 set "HF_HUB_OFFLINE=1"
+set "SPLITCLIP_APP=1"
 "app\python\python.exe" -m splitclip %*
 if errorlevel 1 if "%~1"=="" pause
 exit /b %errorlevel%

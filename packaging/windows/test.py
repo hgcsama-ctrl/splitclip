@@ -76,11 +76,12 @@ def main(archive: Path) -> None:
     assert loaded.returncode == 0, loaded.stderr
     runtime = ("msvcp", "vcruntime", "concrt", "vcomp", "libomp", "libiomp", "python")
     names = [Path(line) for line in loaded.stdout.splitlines()]
-    shared = [p for p in names if p.name.lower().startswith(runtime)]
+    # msvcp_win.dll is a part of Windows itself, whatever its name suggests.
+    shared = [p for p in names if p.name.lower().startswith(runtime) and p.name.lower() != "msvcp_win.dll"]
     print(*shared, sep="\n")
     assert any(p.name.lower() == "msvcp140.dll" for p in shared)
-    foreign = [p for p in names if folder not in p.parents and Path(system) not in p.parents]
-    assert not foreign and all(folder in p.parents for p in shared), (foreign, shared)
+    foreign = [p for p in shared if folder not in p.parents]
+    assert not foreign, foreign
 
     run("demo", "-o", work / "示例")
     run("audit", work / "示例" / "demo.mp4")

@@ -5,7 +5,7 @@ description: Cut a long video into a short clip with bilingual subtitles using t
 
 # splitclip
 
-If `splitclip` is missing or doesn't know `brief`, use `uvx --python 3.12 --from "splitclip[all]>=0.4" splitclip` in its place. It brings its own ffmpeg, speech recognition and downloader. That needs the network, writes to the user's cache folder and downloads about 600 MB the first time: in a sandbox, ask for permission with the first command. No `uv`: https://docs.astral.sh/uv/ or `pip install "splitclip[all]>=0.3"`.
+If `splitclip` is missing or doesn't know `brief`, use `uvx --python 3.12 --from "splitclip[all]>=0.5" splitclip` in its place. It brings its own ffmpeg, speech recognition and downloader. That needs the network, writes to the user's cache folder and downloads about 600 MB the first time: in a sandbox, ask for permission with the first command. No `uv`: https://docs.astral.sh/uv/ or `pip install "splitclip[all]>=0.5"`.
 
 1. `splitclip brief <file or URL>` prints the transcript and how to answer. Add `--language zh` (or another code) when you know it. Only download videos the user has the right to use, and ask for a file if the site refuses. Listening takes a while, so for more than a few minutes of video run it in the background. A long video prints an overview first: choose a part, then ask for it with `--from` and `--to`.
 2. Look at the `look.jpg` it names, once. If it shows a camera box and a screen, use `CAM` and `SCREEN`, or tall clips will be mostly black bars. The ruler gives the numbers.

@@ -157,9 +157,9 @@ dialog .choices{grid-template-columns:1fr 1fr}dialog .choices label{padding:12px
 
 @media(min-width:900px){#toast{left:27.5%;max-width:50vw}}
 @media(min-width:900px) and (min-height:600px){body{height:100dvh;overflow:hidden}#start{overflow:visible}main:has(#start:not([hidden])){overflow:auto}}
-@media(max-width:1180px){.logo span{display:none}#undo span,#redo span{display:none}}
-@media(max-width:1020px){#steps button{font-size:14px;gap:6px;padding:5px 6px}header{gap:7px}}
-@media(max-width:960px){header{flex-wrap:wrap}#steps{order:9;flex:1 0 100%;max-width:none}#name,#name:has(+nav:not([hidden])){flex:1 1 60px;max-width:none}}
+@media(max-width:1260px){.logo span{display:none}#undo span,#redo span{display:none}}
+@media(max-width:1100px){#steps button{font-size:14px;gap:6px;padding:5px 6px}header{gap:7px}}
+@media(max-width:1000px){header{flex-wrap:wrap}#steps{order:9;flex:1 0 100%;max-width:none}#name,#name:has(+nav:not([hidden])){flex:1 1 60px;max-width:none}}
 @media(min-width:900px) and (max-width:1100px){#formats{grid-template-columns:1fr 1fr}[data-step="1"] #clock{flex:1 0 100%;order:3;text-align:center}}
 @media(min-width:900px) and (max-height:760px){header{padding:5px 18px}#work{padding:10px 18px}#bar{padding:7px 18px}#bar .big{min-height:48px;padding:8px 24px}.shape{height:32px}.shape i{zoom:.72}.choices canvas{height:104px}.choices label{padding:9px 8px;gap:4px}#left{gap:8px}.panel{gap:10px}#views{min-height:140px}#segs{max-height:11vh}}
 @media(max-width:899px),(max-height:599px){
@@ -179,7 +179,7 @@ dialog .choices{grid-template-columns:1fr 1fr}dialog .choices label{padding:12px
 </style>
 </head>
 <body>
-<header><b class="logo"><svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="#1746e0"/><rect x="4" y="2.5" width="8" height="5" rx="1.2" fill="#ffe600"/><rect x="4" y="8.5" width="8" height="5" rx="1.2" fill="#fff"/></svg><span>splitclip</span></b><span id="name"></span><nav id="steps" hidden></nav><button id="undo" class="small" hidden><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5 2 6l3.5 3.5M2.5 6H10a4 4 0 0 1 0 8H6.5"/></svg><span data-t="undo"></span></button><button id="redo" class="small" hidden><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:scaleX(-1)"><path d="M5.5 2.5 2 6l3.5 3.5M2.5 6H10a4 4 0 0 1 0 8H6.5"/></svg><span data-t="redo"></span></button><button id="home" class="small" data-t="newvideo" hidden></button><button id="lang" class="small"></button></header>
+<header><b class="logo"><svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" rx="4" fill="#1746e0"/><rect x="4" y="2.5" width="8" height="5" rx="1.2" fill="#ffe600"/><rect x="4" y="8.5" width="8" height="5" rx="1.2" fill="#fff"/></svg><span>splitclip</span></b><span id="name"></span><nav id="steps" hidden></nav><button id="undo" class="small" hidden><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5 2 6l3.5 3.5M2.5 6H10a4 4 0 0 1 0 8H6.5"/></svg><span data-t="undo"></span></button><button id="redo" class="small" hidden><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform:scaleX(-1)"><path d="M5.5 2.5 2 6l3.5 3.5M2.5 6H10a4 4 0 0 1 0 8H6.5"/></svg><span data-t="redo"></span></button><button id="home" class="small" data-t="newvideo" hidden></button><button id="stuck" class="link small" data-t="stuck"></button><button id="lang" class="small"></button></header>
 <div id="notice" role="alert" hidden></div>
 <main>
 <section id="start">
@@ -190,6 +190,7 @@ dialog .choices{grid-template-columns:1fr 1fr}dialog .choices label{padding:12px
   <ol class="steps4" aria-hidden="true"><li><i>1</i><span data-t="n1"></span></li><li><i>2</i><span data-t="n2"></span></li><li><i>3</i><span data-t="n3"></span></li><li><i>4</i><span data-t="n4"></span></li></ol>
   <div id="recent" hidden><b data-t="recent"></b><div></div><button id="allprojects" class="link" data-t="all" hidden></button><details><summary data-t="where"></summary><code id="where"></code></details></div>
   <details id="bylink"><summary data-t="link"></summary><div class="row" style="margin-top:6px"><input id="url" type="url" class="grow" style="width:auto" placeholder="https://"><button id="fetch" data-t="get"></button></div><p class="dim" id="linkhelp" style="margin-top:8px"></p></details>
+  <p id="version" class="dim" style="font-size:14px"></p>
 </section>
 <section id="edit" hidden data-step="1">
   <div id="work">
@@ -260,6 +261,11 @@ dialog .choices{grid-template-columns:1fr 1fr}dialog .choices label{padding:12px
   <div class="ai"><i>3</i><div style="justify-items:stretch"><div class="row"><span data-t="ai2"></span><button id="pasteit" class="small" data-t="pasteit"></button></div><textarea id="answer"></textarea><p id="aierror" role="status"></p></div></div>
   <div class="row" style="margin-top:14px"><span class="grow"></span><button id="aiclose" data-t="cancel"></button><button id="apply" class="main" data-t="apply"></button></div>
 </dialog>
+<dialog id="reportbox" style="width:min(620px,95vw)"><h2 data-t="stuckhead"></h2><p data-t="stuckhelp"></p>
+  <textarea id="reporttext" rows="9" spellcheck="false" style="margin-top:12px;font:13px/1.5 ui-monospace,Consolas,monospace"></textarea>
+  <p class="dim" data-t="stucksafe" style="margin-top:6px"></p><p id="reportsaid" class="good" role="status" style="margin-top:8px"></p>
+  <div class="row" style="margin-top:14px"><button id="reportcopy" class="main" data-t="reportcopy"></button><button id="reportgithub" data-t="reportgithub"></button><button id="reportvideo" data-t="reportvideo"></button><span class="grow"></span><button id="reportclose" class="link" data-t="close"></button></div>
+</dialog>
 <dialog id="ask" style="width:min(460px,95vw)"><p id="asktext" style="white-space:pre-wrap"></p><div class="row" style="margin-top:18px;justify-content:flex-end"><button id="askno"></button><button id="askyes" class="main"></button></div></dialog>
 <script>
 'use strict'
@@ -278,14 +284,14 @@ s2:'Read the subtitles once',s2help:'Click a time to hear that line. Fix wrong w
 showall:n=>`Show ${n} more outside the clip`,showclip:'Only show the clip',more:'More',addcue:'+ Add a line at this moment',loadsrt:'Load a subtitle file (.srt)',again:'Listen again',replace:'This replaces all subtitles you have now. Continue?',yes:'Continue',no:'Cancel',text:'Subtitle',translation:'Translation',untranslated:'Not translated yet',halve:'Split into two lines',outside:'Not in your clip (times are from the whole video):',color:'Color',normal:'White',gold:'Yellow',red:'Red',hide:'Remove this subtitle',cutline:'Cut this line out of the video',options:'Color, time and more',shown:'Appears',until:'Goes away',sooner:'sooner',later2:'later',hear:'Hear this line',noclip:'No subtitles in the part you picked.',noemoji:'Emoji can’t be shown in the video, so they are left out.',
 s3:'Where will you post it?',sh916:'Tall',sh34:'RedNote',sh11:'Square',sh169:'Wide',several:'I need more than one shape',oneshape:'Keep at least one shape.',s3b:'How should the picture be placed?',fit:'The whole picture',split:'Face on top, screen below',fitblack:'black above and below',splitfor:'for streams and screen recordings',wideonly:'Wide videos show the whole picture. Nothing to choose here.',widetoo:'The wide video always shows the whole picture.',
 boxhead:'Where is the face in your video?',boxhelp:'Then drag the boxes on the video: pink around the face, blue around the screen. People will see exactly what is inside.',tl:'Top left',tr:'Top right',bl:'Bottom left',br:'Bottom right',cam:'Face',scr:'Screen',sourceview:'Your video',resultview:'How your clip will look',finalview:'Your finished video',aititle2:'Let an AI translate the subtitles',
-s4:'Watch it once, then make the video',making:'Making your video',made:'Done!',madetoast:'Your video is ready. It is in step 4.',makeit:'Make it now',ascover:'Use this picture as the cover',coverset:'This is the cover now. It is a picture of its own: save it too, and add it when you post the video.',waitwords:'Still writing down what is said. The video starts right after that.',nowait:'Don’t wait, make it without subtitles',nowait2:'Don’t wait, use the subtitles I have',askfirst:'The subtitles are written. One question before the video is made:',stillwriting:'Still being written down…',question:'Question',remake:'Make it again',old:'Your changes are in. Press “Make it again” to get the new version.',showold:'I still need the version before',take:n=>`-v${n}`,cover:'Cover',savecover:'Save the cover',coverhint:'The cover shows the first words. You can choose another picture when the video is done.',download:'Save to my computer',saving:n=>`Your browser is saving “${n}”.`,reveal:'Open its folder',srt:'Subtitle file',other:'Other files',passed:'File checked, all fine.',another:'Want another clip from this video? Save this one first, then go back to step 1. The next one replaces it.',
+s4:'Watch it once, then make the video',making:'Making your video',made:'Done!',madetoast:'Your video is ready. It is in step 4.',makeit:'Make it now',ascover:'Use this picture as the cover',coverset:'This is the cover now. It is a picture of its own: save it too, and add it when you post the video.',waitwords:'Still writing down what is said. The video starts right after that.',nowait:'Don’t wait, make it without subtitles',nowait2:'Don’t wait, use the subtitles I have',askfirst:'The subtitles are written. One question before the video is made:',stillwriting:'Still being written down…',question:'Question',remake:'Make it again',old:'Your changes are in. Press “Make it again” to get the new version.',showold:'I still need the version before',take:n=>`-v${n}`,cover:'Cover',savecover:'Save the cover',coverhint:'The cover shows the first words. You can choose another picture when the video is done.',download:'Save to my computer',saving:n=>`Your browser is saving “${n}”.`,reveal:'Open its folder',srt:'Subtitle file',other:'Other files',passed:'File checked, all fine.',liked:'If it helped you,',star:'a star on GitHub helps others find it',another:'Want another clip from this video? Save this one first, then go back to step 1. The next one replaces it.',
 rlen:'Length',rsubs:'Subtitles',rlook:'Picture',change:'Change',rdefault:'You have not picked a part yet, so this is the start of the video.',rlong:'Longer than 90 seconds: long for a short clip.',rlines:n=>`${n} line${n>1?'s':''}`,rtwo:'with translation',rnone:'None',rforeign:'Not translated.',rcut:'A sentence is cut off at the edge.',rtoolong:'A subtitle is too long for the screen.',fixcut:'Include the whole sentence',
 asknosubs:'There are no subtitles yet. Many people watch without sound. Add them first?',addsubs:'Add subtitles',without:'Make it without',askforeign:'The subtitles have no English translation yet. Add one first?',addtr:'Translate first',without2:'Make it as it is',
 undo:'Undo',redo:'Redo',undone:'Undone: ',redone:'Redone: ',stop:'Stop',stoplisten:'Stop listening',getready:'Getting ready…',hearing:'Writing down what is said… A short video takes under a minute.',getmodel:'Downloading the speech model (about 500 MB, only once)…',stopped:'Stopped.',all:'Show all projects',where:'Where are my files?',del:'Delete',delask:'Delete this project, with its copy of the video and its finished clips? This can’t be undone.',timeline:'Timeline',zoomin:'Zoom in',zoomout:'Zoom out',copycmd:'Copy',
 did:{start:'start changed',end:'end changed',add:'part added',cutout:'cut out a bit',remove:'part deleted',drop:'line cut out',take:'line added',ai:'AI answer used',text:'words changed',time:'subtitle time changed',color:'color changed',hide:'subtitle removed',line:'line added',box:'box moved',layout:'picture changed',shape:'shape changed',look:'subtitle look changed',size:'letter size changed',halve:'line split in two',listen:'subtitles made',srt:'subtitle file loaded',order:'order changed',hook:'line moved to the start'},
-nospace:'Not enough free disk space to copy this video. Start with its path instead: ',nosave:'Your last changes are not saved: ',reload:'Reload',leave:'Leave',leavelost:'This project was changed in another tab, so your last change here can’t be saved. Leave without it?',gone:'The video was moved or deleted. Put it back, or start a new project: ',editing:'To open another video, press “New video” first.',keepold:'You changed the subtitles while the computer was listening. Replace yours with the new ones?',usenew:'Use the new ones',keepmine:'Keep mine',nofont:'No font for Chinese was found, so making videos would fail. On Linux:',noroom:'No room for another line here.',badtime:'Write a time like 1:23.5',keepone:'This is the only line in the clip, so it stays.',cuthere:'First click a spot between the two blue handles.',norest:'There is no room for another part after this one.',newpart:'The old part was replaced',dropped:'Line cut out, together with its picture',droppedonce:'Cut out of the story. It still plays at the very start.',hooked:'This line now plays first',hookalready:'This line already plays first.',cutdone:s=>`Cut out ${s} s. Drag the blue handles beside the gap to cut more or less.`,endafter:x=>`The end has to come after the start (${x}).`,startbefore:x=>`The start has to come before the end (${x}).`,beyond:x=>`The video is only ${x} long.`,cornerok:'It is in this corner already. Drag the pink box to adjust it.',boxkeys:'Drag it, or use the arrow keys. Shift and arrows change its size.',tightbefore:'It can’t start any sooner: the line before needs that moment.',tightafter:'It can’t stay any longer: the next line needs that moment.',tightself:'Any shorter, and nobody could read it.',
+nospaceapp:'Not enough free disk space for this video. Free some space and choose it again.',nospace:'Not enough free disk space to copy this video. Start with its path instead: ',nosave:'Your last changes are not saved: ',reload:'Reload',leave:'Leave',leavelost:'This project was changed in another tab, so your last change here can’t be saved. Leave without it?',gone:'The video was moved or deleted. Put it back, or start a new project: ',editing:'To open another video, press “New video” first.',keepold:'You changed the subtitles while the computer was listening. Replace yours with the new ones?',usenew:'Use the new ones',keepmine:'Keep mine',nofont:'No font for Chinese was found, so making videos would fail. On Linux:',noroom:'No room for another line here.',badtime:'Write a time like 1:23.5',keepone:'This is the only line in the clip, so it stays.',cuthere:'First click a spot between the two blue handles.',norest:'There is no room for another part after this one.',newpart:'The old part was replaced',dropped:'Line cut out, together with its picture',droppedonce:'Cut out of the story. It still plays at the very start.',hooked:'This line now plays first',hookalready:'This line already plays first.',cutdone:s=>`Cut out ${s} s. Drag the blue handles beside the gap to cut more or less.`,endafter:x=>`The end has to come after the start (${x}).`,startbefore:x=>`The start has to come before the end (${x}).`,beyond:x=>`The video is only ${x} long.`,cornerok:'It is in this corner already. Drag the pink box to adjust it.',boxkeys:'Drag it, or use the arrow keys. Shift and arrows change its size.',tightbefore:'It can’t start any sooner: the line before needs that moment.',tightafter:'It can’t stay any longer: the next line needs that moment.',tightself:'Any shorter, and nobody could read it.',
 aifind:'Pick the best part',aifindhelp:'and translate it, if you like',aikeep:'Only translate',aikeephelp:'The part you picked stays as it is',ai0:'Translate into',notranslation:'No translation',ai1:'Click an AI you use. The message is copied for you: just paste it there and send it.',copy:'Only copy, I’ll open it myself',copied:'Copied. Now paste it into the AI chat.',aiprivacy:'Only the subtitles are in the message, not your video. An account there may be needed.',ai2:'Copy the AI’s whole answer and bring it here:',pasteit:'Paste the answer',nopaste:'Your browser did not allow that. Click into the box and press Ctrl+V or ⌘V.',apply:'Use this answer',cancel:'Close',empty:'Nothing here yet.',isprompt:'This is the message for the AI. Send it to the AI first, then bring back what it answers.',nothing:'I can’t find a translation or a part in this text. Copy the whole answer, including the numbers.',wrongcount:(a,b)=>`The answer goes up to line ${a}, but there are only ${b} subtitles. Was it made for another video?`,foundcut:x=>`part ${x}`,foundlines:n=>`${n} translated line${n>1?'s':''}`,foundnone:'but no translation. Copy the whole answer if there was one.',nocut:'The AI’s part can’t be used: it is not clear, or lies outside this video. Ask it again for a line like CUT 12.5-48.0',found:'Found: ',applied:(n,c)=>[c?'The AI picked a part':'',n?`${n} lines translated`:''].filter(Boolean).join(', ')+'.',
-working:'Working…',left:s=>s>90?`about ${Math.round(s/60)} minutes left`:`about ${Math.max(5,Math.ceil(s/5)*5)} seconds left`,heard:n=>`Done: ${n} subtitles written.`,nothingsaid:'No speech was found.',preview:'Your browser can’t play this format. Making a copy it can play…',lost:'splitclip has stopped. Start it again from the terminal.',uploading:'Opening'},
+working:'Working…',left:s=>s>90?`about ${Math.round(s/60)} minutes left`:`about ${Math.max(5,Math.ceil(s/5)*5)} seconds left`,heard:n=>`Done: ${n} subtitles written.`,nothingsaid:'No speech was found.',preview:'Your browser can’t play this format. Making a copy it can play…',lost:'splitclip has stopped. Start it again from the terminal.',lostapp:'splitclip has stopped. Go back to its folder and double-click the .bat file again.',stuck:'Stuck?',tellus:'Stuck? Tell the author',stuckhead:'Where did you get stuck?',stuckhelp:'Copy this text and send it with a word about what happened. A screenshot helps too.',stucksafe:'Only the version, your system and the last error are in it: no video, no subtitles, no file names. Read it first and delete what you like. Nothing is sent by itself.',reportcopy:'Copy',reportgithub:'Copy and open GitHub',reportvideo:'Copy and open Bilibili comments',reportbyhand:'The browser does not allow copying. The text is selected: press Ctrl+C, or ⌘C on a Mac, and paste it there.',reportcopied:'Copied. Paste it there and add what happened.',reportask:'(Where did you get stuck? Write it here.)',close:'Close',newer:'Look for a new version',update:'To update: ',updateapp:'download the new zip and unzip it to a new folder. Your projects stay.',cleanhead:'Want to go on editing in another program?',cleango:'Continue in CapCut or another editor',cleandone:'It is ready, and the folder is open',clean1:'Start a new project in the desktop version of CapCut, Premiere or another editor, and drag in the video that ends in .clean.mp4. It has your cuts, but no subtitles in the picture.',clean2:'Import the subtitle file that ends in .main.srt. With two languages, the smaller line is in .second.srt: import it the same way.',clean3:'Give the subtitles any look you want. Leave the finished video out: its picture already has subtitles.',cleanopen:'Open the folder',uploading:'Opening'},
 zh:{title:'把长视频剪成短视频',subtitle:'一共四小步，全在你自己的电脑上，不会上传到任何地方。',pick:'选择视频',drophere:'也可以把视频直接拖到这里',demo:'手边没有视频？先用示例试试',link:'我有视频链接',get:'获取视频',recent:'接着上次的做',newvideo:'换个视频',nolink:'先把链接粘贴进来。',
 linkok:'请只使用自己的或已获授权的视频。',linkno:'打开链接还需要装一个组件。先关掉 splitclip，再运行：',
 n1:'选片段',n2:'改字幕',n3:'选画面',n4:'做成视频',steps:'步骤',next:'下一步：',back:'上一步',sum:s=>`成片 ${s} 秒`,sumlong:'对短视频来说有点长',
@@ -300,14 +306,14 @@ s2:'看一遍字幕，改掉错字',s2help:'点时间能听这一句，错字直
 showall:n=>`显示片段外的 ${n} 句`,showclip:'只看片段里的',more:'更多',addcue:'+ 在当前位置加一句',loadsrt:'导入字幕文件 (.srt)',again:'重新听写',replace:'现在的字幕会全部换掉，继续吗？',yes:'继续',no:'取消',text:'字幕',translation:'译文',untranslated:'还没翻译',halve:'拆成两句',outside:'下面这些不在成片里（时间是原视频的）：',color:'颜色',normal:'白色',gold:'黄色',red:'红色',hide:'不显示这句字幕',cutline:'剪掉这句（视频也剪）',options:'颜色、时间和其他',shown:'出现',until:'消失',sooner:'早一点',later2:'晚一点',hear:'听这一句',noclip:'选中的片段里没有字幕。',noemoji:'表情符号放不进视频，成片里会去掉。',
 s3:'要发到哪里？',sh916:'竖屏',sh34:'小红书',sh11:'方形',sh169:'横屏',several:'我要同时做几种尺寸',oneshape:'至少要留一种尺寸。',s3b:'画面怎么放？',fit:'完整画面',split:'人脸在上，屏幕在下',fitblack:'上下会有黑边',splitfor:'适合直播、录屏',wideonly:'横屏直接放完整画面，这里不用选。',widetoo:'横屏那条始终放完整画面。',
 boxhead:'视频里，人脸在哪个角？',boxhelp:'再拖视频上的框：粉框套住人脸，蓝框套住屏幕。框里是什么，成片里就是什么。',tl:'左上角',tr:'右上角',bl:'左下角',br:'右下角',cam:'人脸',scr:'屏幕',sourceview:'原视频',resultview:'成片长这样',finalview:'做好的视频',aititle2:'让 AI 翻译字幕',
-s4:'最后看一遍，就可以做了',making:'正在做视频',made:'做好了！',madetoast:'视频做好了，在第 4 步里。',makeit:'开始做视频',ascover:'用这一帧当封面',coverset:'封面换好了。它是单独一张图，记得也保存，发视频时另外上传。',waitwords:'还在把听到的话写成字，写完马上开始做视频。',nowait:'不等了，不要字幕直接做',nowait2:'不等了，用现在的字幕做',askfirst:'字幕写好了。做视频前还要问你一句：',stillwriting:'还在听写，写好就会放进来…',question:'提问',remake:'重新做一遍',old:'你的改动都在。点「重新做一遍」，做出来就是新的。',showold:'我还要上一版',take:n=>`-第${n}版`,cover:'封面',savecover:'保存封面',coverhint:'封面先用第一句字幕的画面，做好以后可以换。',download:'保存到电脑',saving:n=>`浏览器正在保存「${n}」，一般在「下载」文件夹里。`,reveal:'打开所在文件夹',srt:'字幕文件',other:'其他文件',passed:'文件检查过了，没有问题。',another:'还想从这个视频再剪一条？先保存这一条，再回到第 1 步换一段。新做的会替换掉现在这条。',
+s4:'最后看一遍，就可以做了',making:'正在做视频',made:'做好了！',madetoast:'视频做好了，在第 4 步里。',makeit:'开始做视频',ascover:'用这一帧当封面',coverset:'封面换好了。它是单独一张图，记得也保存，发视频时另外上传。',waitwords:'还在把听到的话写成字，写完马上开始做视频。',nowait:'不等了，不要字幕直接做',nowait2:'不等了，用现在的字幕做',askfirst:'字幕写好了。做视频前还要问你一句：',stillwriting:'还在听写，写好就会放进来…',question:'提问',remake:'重新做一遍',old:'你的改动都在。点「重新做一遍」，做出来就是新的。',showold:'我还要上一版',take:n=>`-第${n}版`,cover:'封面',savecover:'保存封面',coverhint:'封面先用第一句字幕的画面，做好以后可以换。',download:'保存到电脑',saving:n=>`浏览器正在保存「${n}」，一般在「下载」文件夹里。`,reveal:'打开所在文件夹',srt:'字幕文件',other:'其他文件',passed:'文件检查过了，没有问题。',liked:'用着顺手的话，',star:'去 GitHub 点个 star，帮更多人找到它',another:'还想从这个视频再剪一条？先保存这一条，再回到第 1 步换一段。新做的会替换掉现在这条。',
 rlen:'时长',rsubs:'字幕',rlook:'画面',change:'改一下',rdefault:'还没选片段，现在用的是视频开头。',rlong:'超过 90 秒，对短视频来说偏长。',rlines:n=>`${n} 句`,rtwo:'带译文',rnone:'没有字幕',rforeign:'还是外文，没有中文。',rcut:'片段边上有一句话没说完。',rtoolong:'有一句字幕太长，屏幕上放不下。',fixcut:'把这句放完整',
 asknosubs:'还没有字幕。很多人刷视频不开声音，要先加上吗？',addsubs:'先加字幕',without:'不要字幕，直接做',askforeign:'字幕还是外文，没有中文。要先翻译吗？',addtr:'先翻成中文',without2:'就这样做',
 undo:'撤销',redo:'重做',undone:'已撤销：',redone:'已重做：',stop:'停止',stoplisten:'停止听写',getready:'正在准备…',hearing:'正在把视频里说的话写成字，短视频一般不到一分钟…',getmodel:'正在下载语音模型（约 500 MB，只下载这一次）…',stopped:'已停止。',all:'显示全部项目',where:'文件存在哪里？',del:'删除',delask:'删除这个项目吗？它保存的视频副本和做好的成片会一起删掉，无法恢复。',timeline:'时间轴',zoomin:'放大时间轴',zoomout:'缩小时间轴',copycmd:'复制',
 did:{start:'改了开头',end:'改了结尾',add:'加了一段',cutout:'剪掉了中间一截',remove:'删了一段',drop:'剪掉了一句',take:'加回了一句',ai:'用了 AI 的回答',text:'改了字',time:'改了字幕时间',color:'改了颜色',hide:'去掉了一句字幕',line:'加了一句字幕',box:'挪了框',layout:'换了画面',shape:'换了尺寸',look:'换了字幕样式',size:'换了字号',halve:'拆成了两句',listen:'生成了字幕',srt:'导入了字幕',order:'换了播放顺序',hook:'把一句放到了最开头'},
-nospace:'磁盘空间不够，没法复制这个视频。可以改成带路径启动：',nosave:'刚才的修改没有保存：',reload:'刷新',leave:'离开',leavelost:'这个项目在另一个标签页里改过，你在这里最后的修改存不进去。不要它了，直接离开吗？',gone:'视频被移动或删除了。把它放回原处，或者新建项目：',editing:'想打开另一个视频，请先点「换个视频」。',keepold:'听写期间你改过字幕。要换成新写好的吗？',usenew:'换成新的',keepmine:'留着我的',nofont:'没有找到中文字体，做视频会失败。Linux 请运行：',noroom:'这里放不下新的一句。',badtime:'时间要写成 1:23.5 这样',keepone:'成片里只剩这一句了，得留着。',cuthere:'先点一下两个蓝色把手中间的位置。',norest:'后面放不下新的一段了。',newpart:'原来那段被换掉了',dropped:'剪掉了一句，画面也一起剪掉了',droppedonce:'故事里的这句剪掉了，开头那次还留着',hooked:'这句会最先播放',hookalready:'这句已经在最开头了。',cutdone:s=>`剪掉了 ${s} 秒。拖缺口两边的蓝色把手，可以多剪或少剪。`,endafter:x=>`结尾要在开头（${x}）后面。`,startbefore:x=>`开头要在结尾（${x}）前面。`,beyond:x=>`视频一共只有 ${x}。`,cornerok:'已经在这个角了。想微调，直接拖粉色的框。',boxkeys:'可以拖动，也可以用方向键移动；按住 Shift 再按方向键改大小。',tightbefore:'不能再早了，要给前一句留点时间。',tightafter:'不能再晚了，要给后一句留点时间。',tightself:'再短就看不清了。',
+nospaceapp:'磁盘空间不够，放不下这个视频。清理一点空间，再选一次。',nospace:'磁盘空间不够，没法复制这个视频。可以改成带路径启动：',nosave:'刚才的修改没有保存：',reload:'刷新',leave:'离开',leavelost:'这个项目在另一个标签页里改过，你在这里最后的修改存不进去。不要它了，直接离开吗？',gone:'视频被移动或删除了。把它放回原处，或者新建项目：',editing:'想打开另一个视频，请先点「换个视频」。',keepold:'听写期间你改过字幕。要换成新写好的吗？',usenew:'换成新的',keepmine:'留着我的',nofont:'没有找到中文字体，做视频会失败。Linux 请运行：',noroom:'这里放不下新的一句。',badtime:'时间要写成 1:23.5 这样',keepone:'成片里只剩这一句了，得留着。',cuthere:'先点一下两个蓝色把手中间的位置。',norest:'后面放不下新的一段了。',newpart:'原来那段被换掉了',dropped:'剪掉了一句，画面也一起剪掉了',droppedonce:'故事里的这句剪掉了，开头那次还留着',hooked:'这句会最先播放',hookalready:'这句已经在最开头了。',cutdone:s=>`剪掉了 ${s} 秒。拖缺口两边的蓝色把手，可以多剪或少剪。`,endafter:x=>`结尾要在开头（${x}）后面。`,startbefore:x=>`开头要在结尾（${x}）前面。`,beyond:x=>`视频一共只有 ${x}。`,cornerok:'已经在这个角了。想微调，直接拖粉色的框。',boxkeys:'可以拖动，也可以用方向键移动；按住 Shift 再按方向键改大小。',tightbefore:'不能再早了，要给前一句留点时间。',tightafter:'不能再晚了，要给后一句留点时间。',tightself:'再短就看不清了。',
 aifind:'挑最精彩的一段',aifindhelp:'需要的话，顺便翻译',aikeep:'只翻译字幕',aikeephelp:'不会动你选好的片段',ai0:'翻译成',notranslation:'不用翻译',ai1:'点一个你常用的 AI。要说的话会自动复制好，到那边粘贴、发送就行：',copy:'只复制，我自己打开',copied:'复制好了。去 AI 那边粘贴，再发送。',aiprivacy:'复制的只有字幕文字，没有你的视频。对方网站可能需要登录。',ai2:'等它答完，把整段回答复制下来，回到这里：',pasteit:'粘贴回答',nopaste:'浏览器不让自动粘贴。点一下这个框，按 Ctrl+V 或 ⌘V。',apply:'用这个回答',cancel:'关闭',empty:'还没有粘贴内容。',isprompt:'这是要发给 AI 的话。先发给 AI，再把它的回答粘贴到这里。',nothing:'这段文字里没找到译文或片段。请把 AI 的回答整段复制过来，包括前面的编号。',wrongcount:(a,b)=>`回答里有第 ${a} 句，可是字幕只有 ${b} 句。是不是别的视频的回答？`,foundcut:x=>`片段 ${x}`,foundlines:n=>`${n} 句译文`,foundnone:'但是没找到译文。如果 AI 翻译了，请把回答整段复制过来',nocut:'AI 挑的片段用不了：没写清楚，或者不在这个视频里。让它重新写一行，像这样：CUT 12.5-48.0',found:'认出来了：',applied:(n,c)=>[c?'片段选好了':'',n?`填好了 ${n} 句译文`:''].filter(Boolean).join('，')+'。',
-working:'处理中…',left:s=>s>90?`大约还要 ${Math.round(s/60)} 分钟`:`大约还要 ${Math.max(5,Math.ceil(s/5)*5)} 秒`,heard:n=>`听写好了，一共 ${n} 句。`,nothingsaid:'没有听到说话的声音。',preview:'浏览器放不了这种格式，正在转一份能播放的…',lost:'splitclip 已经停止运行，请在终端里重新启动。',uploading:'正在打开'}}
+working:'处理中…',left:s=>s>90?`大约还要 ${Math.round(s/60)} 分钟`:`大约还要 ${Math.max(5,Math.ceil(s/5)*5)} 秒`,heard:n=>`听写好了，一共 ${n} 句。`,nothingsaid:'没有听到说话的声音。',preview:'浏览器放不了这种格式，正在转一份能播放的…',lost:'splitclip 已经停止运行，请在终端里重新启动。',lostapp:'splitclip 已经停了。回到它的文件夹，再双击一次「双击打开 splitclip.bat」。',stuck:'卡住了？',tellus:'卡住了？告诉作者',stuckhead:'卡在哪一步了？',stuckhelp:'把下面这段复制下来，再加一句刚才发生了什么，一起发给作者。能配张截图更好。',stucksafe:'里面只有版本、电脑系统和最后一次报错，没有你的视频、字幕和文件名。可以先看一眼，不想给的删掉。它不会自己发出去。',reportcopy:'复制',reportgithub:'复制，去 GitHub 说',reportvideo:'复制，去 B 站评论区说',reportbyhand:'浏览器不让自动复制。文字已经选中了，按 Ctrl+C（Mac 是 ⌘C）复制，再贴过去。',reportcopied:'复制好了，到那边粘贴，再写一句发生了什么。',reportask:'（卡在哪一步？写在这里）',close:'关闭',newer:'看看有没有新版',update:'更新方法：',updateapp:'下载新的压缩包，解压到新文件夹。剪过的项目都还在。',cleanhead:'想换个软件接着改？',cleango:'去剪映接着剪',cleandone:'做好了，文件夹也打开了',clean1:'打开电脑版的剪映或 CapCut，新建项目，把名字带 .clean.mp4 的视频拖进去。它已经剪好了，只是画面上没有字幕。',clean2:'再点上面的「字幕」，左边选「本地字幕」，导入名字带 .main.srt 的文件，拖到时间线上。做了双语的话，画面上小的那行在 .second.srt 里，用同样的办法再导入一次。',clean3:'字体、颜色、特效，想怎么改就怎么改。别把刚才做好的成片拖进去，那个画面上已经有字幕了。',cleanopen:'打开文件夹',uploading:'正在打开'}}
 const PLATFORM={tiktok:['TikTok','TikTok'],shorts:['Shorts','Shorts'],reels:['Reels','Reels'],douyin:['Douyin','抖音'],channels:['WeChat Channels','视频号'],kuaishou:['Kuaishou','快手'],xiaohongshu:['RedNote','小红书'],instagram:['Instagram','Instagram'],bilibili:['Bilibili','B站'],youtube:['YouTube','YouTube'],x:['X','X']}
 const LANGS={auto:'',zh:'中文',en:'English',ja:'日本語',ko:'한국어',es:'Español',fr:'Français',de:'Deutsch',pt:'Português',ru:'Русский',yue:'粤语'}
 const CHATS={zh:[['豆包','https://www.doubao.com/chat/'],['DeepSeek','https://chat.deepseek.com/'],['Kimi','https://www.kimi.com/'],['ChatGPT','https://chatgpt.com/'],['Claude','https://claude.ai/new']],en:[['ChatGPT','https://chatgpt.com/'],['Claude','https://claude.ai/new'],['Gemini','https://gemini.google.com/app'],['DeepSeek','https://chat.deepseek.com/']]}
@@ -319,6 +325,7 @@ const dirty=new Set(),sending=new Set(),ME=Math.random().toString(36).slice(2) /
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}}
 lang=store.get('lang')||(navigator.language.startsWith('zh')?'zh':'en')
 const t=k=>T[lang][k]??k
+const gone=()=>t(store.get('app')?'lostapp':'lost') // how it was started decides how to start it again
 const video=$('video')
 const fmt=s=>{s=Math.round(Math.max(0,s)*10)/10;const m=Math.floor(s/60);return m+':'+(s-m*60).toFixed(1).padStart(4,'0')}
 const brief=s=>{s=Math.floor(s);const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')}
@@ -332,10 +339,12 @@ const SAID=[[/^waiting for another job/,'前面还有任务在跑，正在排队
   [/^(\S+) \((\d+)\/(\d+)\) /,(m,r,i,n)=>`${shapeName(r)}（${i}/${n}）：`,(m,r,i,n)=>`${shapeName(r)} video (${i} of ${n}): `],[/\[1\/1\].*/,'正在做画面','making the picture'],[/\[(\d+)\/(\d+)\].*/,'正在做第 $1 段，共 $2 段','making part $1 of $2'],[/joining shots/,'正在拼起来','putting it together'],[/checking the result/,'正在检查成片','checking the result'],
   [/^black picture from (.+)s to (.+)s/,'$1 秒到 $2 秒，画面是黑的','The picture is black from $1 to $2 s'],[/^frozen picture from (.+)s to (.+)s/,'$1 秒到 $2 秒，画面没怎么动。原视频就是这样的话，不用管。','The picture hardly moves from $1 to $2 s. That’s fine if your video is like that.'],[/^silence from (.+)s to (.+)s/,'$1 秒到 $2 秒没有声音。原视频就是这样的话，不用管。','There is no sound from $1 to $2 s. That’s fine if your video is like that.'],
   [/^loudness is -[2-9].*/,'声音很小，手机上可能听不清','The sound is very quiet'],[/^loudness is .*/,'声音偏大，可能会刺耳','The sound is very loud'],[/^no audio track/,'没有声音','There is no sound'],[/^subtitles overlap at (.+)/,'$1 处字幕重叠','Two subtitles overlap at $1'],[/^subtitle at (.+) runs past.*/,'$1 处的字幕超出了视频结尾','The subtitle at $1 runs past the end'],[/^picture is only (\S+),.*/,'画面只有 $1，手机上会糊','The picture is only $1, which looks soft on phones'],
+  [/^(?=[\s\S]*(?:Windows blocked|Application Control|WinError 4551))[\s\S]*/,'Windows 的「智能应用控制」拦住了 splitclip 的一个文件。右键下载来的压缩包，点「属性」，勾上「解除锁定」，再重新解压一遍试试。还是不行，就说明这台电脑只让运行它信任的程序，换一台吧。','Smart App Control in Windows blocked a part of splitclip. Right-click the zip you downloaded, choose Properties, tick Unblock and unzip it again. If that doesn’t help, this computer only runs programs it knows: try another one.'],
+  [/^Could not start the speech engine[\s\S]*/,'听写功能启动不了，可能有文件不见了，或者被杀毒软件拦掉了。重新装一遍 splitclip 再试（用压缩包的，就重新解压一遍）。还不行，就告诉作者。','Speech recognition could not start. A file is missing, or a virus scanner took it away. Install splitclip again, or unzip it again if you use the Windows app. If that doesn’t help, tell the author.'],[/^Could not start (\S+): [\s\S]*/,'$1 启动不了，可能有文件不见了，或者被杀毒软件拦掉了。重新装一遍 splitclip 再试（用压缩包的，就重新解压一遍）。还不行，就告诉作者。','$1 could not start. A file is missing, or a virus scanner took it away. Install splitclip again, or unzip it again if you use the Windows app. If that doesn’t help, tell the author.'],[/^Could not open the speech model in[\s\S]*/,'语音模型打不开，它的文件可能不完整。用压缩包的，重新解压一遍再试。','The speech model could not be opened: some of its files may be missing. If you use the Windows app, unzip it again.'],
   [/^Could not load the speech model[\s\S]*/,'语音模型没有下载成功。如果打不开 huggingface.co，先关掉 splitclip，在同一个终端里先运行下面这行，再启动：\nMac、Linux：export HF_ENDPOINT=https://hf-mirror.com\nWindows：$env:HF_ENDPOINT="https://hf-mirror.com"\n（这是第三方镜像，也可以换成你信任的地址）','The speech model could not be downloaded. Check your internet connection and try again.'],
   [/^Still working on the previous step.*/,'上一步还没做完，请等一下。'],[/^This project was changed in another tab.*/,'这个项目在另一个标签页里改过了。刷新后会看到较新的版本。'],[/^No subtitles found in that file/,'这个文件里没有找到字幕。','There are no subtitles in that file.'],[/^Not enough free disk space.*/,'磁盘空间不够。'],[/^That is not a web link/,'这不是一个网页链接。','That is not a web link. It should start with https://'],[/^No video stream in .*/,'这个文件里没有视频画面。','There is no picture in this file, so it can’t be a video.'],[/^ffm?p\w+ failed[\s\S]*(Invalid data|moov atom)[\s\S]*/,'打不开这个文件：它可能不是视频，或者已经损坏。','Can’t open this file. It may be damaged, or not a video.'],
-  [/^yt-dlp(\.exe)? failed[\s\S]*/,m=>'视频没有下载成功。这个网站可能需要登录，或者暂时不支持。\n（下载工具的原话：'+m.split('\n').pop()+'）',m=>'The video could not be downloaded. The site may need a login, or is not supported.\n(The downloader said: '+m.split('\n').pop()+')'],[/^Video not found: (.*)/,'找不到视频：$1'],
-  [/^Invalid spec:\s*/,'',''],[/(?:- )?(?:shots\[\d+\]\.subs\[\d+\]: )?Subtitle is too long to read on screen, split it up: ["']?(.*?)["']?\.\.\./g,'这句字幕太长，屏幕上放不下：「$1…」','This subtitle is too long for the screen: “$1…”'],[/^Open splitclip again from the terminal.*/,'请回到终端重新启动 splitclip，用新的链接打开。'],[/^The upload was interrupted/,'视频没有传完，请再选一次。','The upload was interrupted. Choose the video again.'],[/^Could not read the length of (.*)/,'读不出这个视频有多长，它可能已经损坏：$1'],[/(?:- )?(?:shots\[\d+\]\.subs\[\d+\]: )?No font here can draw (.*?)\. Set .*/g,'电脑里没有字体能写出这些字：$1','No font on this computer has these letters: $1'],[/^empty subtitle at (.+)/,'$1 处有一句空字幕','There is an empty subtitle at $1'],[/^(.*) is missing\. Was it moved or deleted\?/,'找不到文件：$1。它是不是被移动或删除了？'],[/^No project called .*/,'这个项目已经不在了。','This project no longer exists.']]
+  [/^yt[-_]dlp(\.exe)? failed[\s\S]*/,m=>'视频没有下载成功。这个网站可能需要登录，或者暂时不支持。\n（下载工具的原话：'+m.split('\n').pop()+'）',m=>'The video could not be downloaded. The site may need a login, or is not supported.\n(The downloader said: '+m.split('\n').pop()+')'],[/^Video not found: (.*)/,'找不到视频：$1'],
+  [/^Invalid spec:\s*/,'',''],[/(?:- )?(?:shots\[\d+\]\.subs\[\d+\]: )?Subtitle is too long to read on screen, split it up: ["']?(.*?)["']?\.\.\./g,'这句字幕太长，屏幕上放不下：「$1…」','This subtitle is too long for the screen: “$1…”'],[/^This link is out of date.*/,'这个链接过期了，请重新打开 splitclip。'],[/^The upload was interrupted/,'视频没有传完，请再选一次。','The upload was interrupted. Choose the video again.'],[/^Could not read the length of (.*)/,'读不出这个视频有多长，它可能已经损坏：$1'],[/(?:- )?(?:shots\[\d+\]\.subs\[\d+\]: )?No font here can draw (.*?)\. Set .*/g,'电脑里没有字体能写出这些字：$1','No font on this computer has these letters: $1'],[/^empty subtitle at (.+)/,'$1 处有一句空字幕','There is an empty subtitle at $1'],[/^(.*) is missing\. Was it moved or deleted\?/,'找不到文件：$1。它是不是被移动或删除了？'],[/^No project called .*/,'这个项目已经不在了。','This project no longer exists.']]
 const tr=m=>{
   if(!m)return ''
   if(/^listening(?! \d)/.test(m))return t(S?.model?'hearing':'getmodel')
@@ -360,7 +369,7 @@ const media=(id,path,more='')=>`/media/${id}/${path}?key=${encodeURIComponent(ke
 async function api(path,body){
   let res
   try{res=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'X-Splitclip-Key':key},body:body===undefined?undefined:JSON.stringify(body)})}
-  catch{throw Error(t('lost'))}
+  catch{throw Error(gone())}
   const data=await res.json()
   if(!res.ok)throw Object.assign(Error(wrong(data.error)||res.statusText),{conflict:res.status===409,gone:/^No project called/.test(data.error)})
   return data
@@ -368,14 +377,16 @@ async function api(path,body){
 function put(file,progress){
   return new Promise((done,fail)=>{
     const x=new XMLHttpRequest();x.open('PUT','/api/upload?name='+encodeURIComponent(file.name));x.setRequestHeader('X-Splitclip-Key',key)
-    x.upload.onprogress=e=>e.lengthComputable&&progress(e.loaded/e.total);x.onerror=()=>fail(Error(t('lost')))
+    x.upload.onprogress=e=>e.lengthComputable&&progress(e.loaded/e.total);x.onerror=()=>fail(Error(gone()))
     x.onload=()=>{let d={};try{d=JSON.parse(x.response)}catch{}x.status<300?done(d):fail(Error(wrong(d.error)||x.statusText))};x.send(file)
   })
 }
 /* A status box. `busy` shows a bar: true, or how far it is from 0 to 1. */
 function say(id,text,bad,busy,job){
+  if(text===t('stopped'))bad=false
   const n=$(id);n.hidden=!text;n.className='status'+(bad?' bad':'');n.replaceChildren(text||'')
   if(busy!=null&&busy!==false)n.append(el('progress',busy===true?{}:{value:busy}))
+  if(bad&&text&&text!==t('nolink'))n.append(el('br'),el('button',{className:'link small',textContent:t('tellus'),onclick:()=>report()}))
   if(job)n.append(el('button',{className:'small',textContent:t(id==='speechstatus'?'stoplisten':'stop'),onclick(){this.disabled=true;api(`/api/job/${encodeURIComponent(job)}/cancel`,{}).catch(()=>{})}}))
 }
 /* Follow a job. `mine` says whether its messages still belong on this page. */
@@ -385,7 +396,7 @@ async function wait(job,id,mine=()=>true){
     const j=await api('/api/job/'+encodeURIComponent(job))
     if(j.state==='done'){ok=true;if(mine())say(id,'');return j.result}
     if(j.state==='cancelled')throw Error(t('stopped'))
-    if(j.state!=='running')throw Error(wrong(j.error)||t('lost'))
+    if(j.state!=='running')throw Error(wrong(j.error)||gone())
     const at=howFar(j.message)
     if(at!==null&&!from){from=Date.now();at0=at}
     const took=(Date.now()-from)/1000,left=at>at0+.02&&took>4?took*(1-at)/(at-at0):0
@@ -470,10 +481,28 @@ function words(){
 }
 const command=(text,cmd)=>[el('p',{textContent:text}),el('div',{className:'row'},el('code',{textContent:cmd}),el('button',{className:'small',textContent:t('copycmd'),async onclick(){await copyText(cmd);toast('✓ '+cmd)}}))]
 const extra=()=>`uvx --python 3.12 "splitclip[all]"`
+/* Somebody is stuck: show what a helper needs to know, to read, change and copy. It is never sent from here. */
+const SITE='https://github.com/hgcsama-ctrl/splitclip',FIRST='https://www.bilibili.com/video/BV18MSYzSEx2/'
+async function report(){
+  const seen=[...document.querySelectorAll('.status.bad:not([hidden])')].map(n=>n.firstChild?.textContent).filter(Boolean)
+  let text=`splitclip ${S?.version||''}\n${gone()}`
+  try{text=(await api('/api/report',{project:P?.id,seen})).text}catch{} // the server takes names and links out
+  const box=$('reporttext'),ask=t('reportask')
+  box.value=[ask,'',`${navigator.userAgent.replace(/^Mozilla\/5\.0 /,'')}, ${innerWidth}x${innerHeight}, ${lang}${P?`, step ${step}`:''}`,text].join('\n')
+  $('reportvideo').hidden=lang!=='zh';$('reportsaid').textContent='';if(!$('reportbox').open)$('reportbox').showModal()
+  box.focus();box.setSelectionRange(0,ask.length);box.scrollTop=0 // typing takes the place of the question
+}
+const takeReport=async url=>{
+  const ok=await copyText($('reporttext').value);$('reportsaid').textContent=t(ok?'reportcopied':'reportbyhand')
+  if(!ok)$('reporttext').select();else if(url)window.open(url,'_blank','noopener')
+}
+$('stuck').onclick=report;$('reportclose').onclick=()=>$('reportbox').close()
+$('reportcopy').onclick=()=>takeReport();$('reportvideo').onclick=()=>takeReport(FIRST)
+$('reportgithub').onclick=()=>{const text=encodeURIComponent($('reporttext').value);return takeReport(`${SITE}/issues/new?template=stuck.yml`+(text.length<4000?'&report='+text:''))}
 /* The first screen. `keep` leaves the address alone, because a project is about to open. */
 async function start(keep){
   if(P)try{await save()}catch(e){if(!e.gone&&!(e.conflict&&await ask(t('leavelost'),t('leave'),t('no'))))throw e;notice('')} // deleted in another tab: nothing to save it to
-  S=await api('/api/state')
+  S=await api('/api/state');store.set('app',S.app?'1':'')
   P=null;past=[];future=[];dirty.clear();undoable();filmRun++
   video.removeAttribute('src');video.load();film.removeAttribute('src');film.load()
   $('start').hidden=false;$('edit').hidden=true;$('home').hidden=true;$('name').textContent='';$('toast').hidden=true
@@ -483,6 +512,7 @@ async function start(keep){
   const y=S.tools['yt-dlp'].ok;$('fetch').disabled=$('url').disabled=!y
   $('linkhelp').replaceChildren(...(y?[t('linkok')]:command(t('linkno'),extra())))
   $('where').textContent=S.home;recent(4)
+  $('version').replaceChildren(`splitclip ${S.version} · `,el('a',{href:SITE+'/releases/latest',target:'_blank',rel:'noopener',textContent:t('newer')}),el('br'),t('update'),S.app?t('updateapp'):el('code',{textContent:extra().replace(']"',']@latest"')}))
 }
 function recent(n){
   $('recent').hidden=!S.projects.length;$('allprojects').hidden=S.projects.length<=n
@@ -500,7 +530,7 @@ async function go(get,at){
   all.forEach(b=>b.disabled=false)
 }
 const upload=file=>{
-  if(file.size>S.free-2**30){say('startstatus',t('nospace')+'uvx --python 3.12 "splitclip[all]" video.mp4',true);return}
+  if(file.size>S.free-2**30){say('startstatus',S.app?t('nospaceapp'):t('nospace')+'uvx --python 3.12 "splitclip[all]" video.mp4',true);return}
   const show=x=>say('startstatus',`${t('uploading')} ${file.name}`,false,x)
   go(()=>{show(0);return put(file,show)}).then(()=>P&&listenAtOnce())
 }
@@ -539,7 +569,7 @@ function openProject(p,at){
     if(j.state!=='running'||P!==p)return
     const box={speech:'speechstatus',preview:'videostatus'}[j.kind]||'exportstatus'
     listening=j.kind==='speech';exporting=j.kind==='export';if(exporting)show(4,false);else draw()
-    const run=(async()=>{try{await finished(p,await wait(p.id,box,()=>P===p))}catch(e){if(P===p)say(box,e.message,true)}
+    const run=(async()=>{try{const done=await wait(p.id,box,()=>P===p);if(j.kind!=='clean')await finished(p,done)}catch(e){if(P===p)say(box,e.message,true)}
       if(P===p){listening=exporting=false;step===4||j.kind!=='export'?draw():summary()}})()
     if(listening)hearing=run
   }).catch(()=>{})
@@ -1160,7 +1190,7 @@ function halve(c){
   const more={...c,start:mid,end,text:b,translation:y,n:P.numbered+1};Object.assign(c,{text:a,translation:x,end:mid})
   P.cues.splice(P.cues.indexOf(c)+1,0,more);P.cues.sort((a,b)=>a.start-b.start);touch('cues');drawCues(c);toast(t('did').halve,true)
 }
-$('cuemore').ontoggle=()=>{const n=$('cuemore').lastElementChild;n.inert=true;setTimeout(()=>n.inert=false,400)} // not under a double click
+$('cuemore').firstElementChild.onclick=()=>{const n=$('cuemore').lastElementChild;n.inert=true;setTimeout(()=>n.inert=false,400)} // not under a double click
 $('showall').onclick=()=>{everything=!everything;drawCues()}
 async function loadSrt(file){
   if(P.cues.length&&!await ask(t('replace')))return
@@ -1265,7 +1295,7 @@ function openAi(keep){
 $('ai').onclick=()=>openAi(false)
 async function copyText(text){
   try{await navigator.clipboard.writeText(text);return true}
-  catch{const a=el('textarea',{value:text});($('aidialog').open?$('aidialog'):document.body).append(a);a.select();const ok=document.execCommand('copy');a.remove();return ok}
+  catch{const a=el('textarea',{value:text});(dialogs().at(-1)||document.body).append(a);a.select();const ok=document.execCommand('copy');a.remove();return ok}
 }
 async function copyMessage(){number();const ok=await copyText(prompt());$('copied').textContent=ok?'✓ '+t('copied'):'';return ok}
 $('copy').onclick=copyMessage
@@ -1347,7 +1377,16 @@ function drawOutputs(){
       el('div',{},el('div',{},el('b',{textContent:shapeName(o.ratio)}),el('span',{className:'dim',textContent:`  ${o.ratio} · ${secs(o.duration)} ${t('sec')}`})),get(o.video,'download','main'),
         ...bad.map(x=>el('p',{className:'warn',textContent:tr(x)})),...mild.map(x=>el('p',{className:'dim',textContent:tr(x)})),...(o.problems.length?[]:[el('p',{className:'good',textContent:'✓ '+t('passed')})]),
         el('div',{className:'row'},el('button',{className:'small',textContent:t('reveal'),onclick:()=>api(`/api/project/${P.id}/reveal`,{}).catch(e=>toast(e.message))}),get(o.cover,'savecover','small'),el('details',{},el('summary',{textContent:t('other')}),el('div',{className:'row'},...(o.words===false?[]:[get(o.srt,'srt','small')]),el('button',{className:'small',textContent:t('remake'),onclick:()=>make()}))))))
-  }),...(P.outputs?.length?[el('p',{className:'dim',textContent:t('another')})]:[]))
+  }),...(P.outputs?.length?[el('div',{id:'clean',className:'hero'},el('b',{textContent:t('cleanhead')}),el('div',{className:'row'},el('button',{textContent:t('cleango'),onclick:goOn}))),el('p',{className:'dim',textContent:t('another')}),el('p',{className:'dim'},t('liked')+' ',el('a',{href:SITE,target:'_blank',rel:'noopener',textContent:t('star')}))]:[]))
+}
+/* The same clip without subtitles in the picture, and the subtitles as files: any editor can take it from there. */
+async function goOn(){
+  const p=P,button=$('clean').querySelector('button');button.disabled=true
+  const open=()=>api(`/api/project/${p.id}/reveal`,{clean:true}).catch(e=>toast(e.message))
+  try{await api(`/api/project/${p.id}/clean`,{});await wait(p.id,'exportstatus',()=>P===p)}catch(e){if(P===p){say('exportstatus',e.message,true);button.disabled=false}return}
+  open();if(P!==p||!$('clean'))return
+  const steps=p.outputs.some(o=>o.words!==false)?['clean1','clean2','clean3']:['clean1']
+  $('clean').replaceChildren(el('b',{textContent:'✓ '+t('cleandone')}),el('ol',{},...steps.map(k=>el('li',{textContent:t(k)}))),el('div',{className:'row'},el('button',{className:'small',textContent:t('cleanopen'),onclick:open})))
 }
 $('showold').onclick=()=>{$('outputs').classList.add('peek');$('showold').hidden=true}
 $('savebig').onclick=()=>{const all=[...$('outputs').querySelectorAll('.out .main')];(all[P.outputs.findIndex(o=>o.ratio===shape)]||all[0])?.click()}

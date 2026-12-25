@@ -165,7 +165,7 @@ def test_hundreds_of_subtitles_fit_in_one_command(tmp_path, monkeypatch):
     ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=30:d=12", "-c:v", "ffv1", video)
     longest = []
     real = media.run
-    monkeypatch.setattr(media, "run", lambda cmd, cwd=None: longest.append(len(" ".join(cmd))) or real(cmd, cwd))
+    monkeypatch.setattr(media, "run", lambda cmd, *a, **k: longest.append(len(" ".join(cmd))) or real(cmd, *a, **k))
     subs = [{"start": i / 10, "end": i / 10 + 0.1, "text": str(i)} for i in range(120)]
     done = clip(video, 0, 12, tmp_path / "out", subs=subs)
     assert max(longest) < 3000

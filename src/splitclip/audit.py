@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import srt
 from .formats import SIZES
-from .media import MediaInfo, find_ffmpeg, find_tool, probe, require, run
+from .media import MediaInfo, downloader, find_ffmpeg, probe, require, run
 
 BLACK_SECONDS = 0.5
 SILENCE_SECONDS = 2.0
@@ -95,7 +95,7 @@ def doctor() -> list[tuple[str, bool, bool, str]]:
     rows = [("ffmpeg", True, bool(path), path or "reinstall splitclip, or install ffmpeg yourself")]
     engine = speech.engine()
     rows.append(("speech", False, bool(engine), engine or 'for automatic subtitles: pip install "splitclip[speech]"'))
-    path = find_tool("yt-dlp")
+    path = " ".join(downloader())
     rows.append(("yt-dlp", False, bool(path), path or 'to open links: pip install "splitclip[download]"'))
     try:
         path, index = fonts.find_font()

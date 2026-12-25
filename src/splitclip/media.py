@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -13,7 +15,9 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import Cancelled, SplitclipError
+from .errors import Cancelled, SplitclipError, not_started
+
+APP_ENV = "SPLITCLIP_APP"  # set by the Windows app, where nobody has opened a terminal
 
 
 @dataclass(frozen=True)
@@ -29,20 +33,29 @@ class MediaInfo:
 
 
 def find_ffmpeg() -> str | None:
-    """The system ffmpeg, or the one bundled with the imageio-ffmpeg package."""
-    if path := shutil.which("ffmpeg"):
+    """The system ffmpeg, or the one bundled with the imageio-ffmpeg package. The Windows app uses its own."""
+    if not os.environ.get(APP_ENV) and (path := shutil.which("ffmpeg")):
         return path
     try:
         import imageio_ffmpeg
-
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except (ImportError, RuntimeError):
+    except ImportError:
         return None
+    try:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except RuntimeError:  # there is none, or it does not start: then whoever runs it learns the reason
+        return next(map(str, Path(imageio_ffmpeg.__file__).parent.glob("binaries/ffmpeg-*")), None)
 
 
 def find_tool(name: str) -> str | None:
     """Look on PATH, then beside this Python, where pip puts yt-dlp."""
     return shutil.which(name) or shutil.which(name, path=str(Path(sys.executable).parent))
+
+
+def downloader() -> list[str]:
+    """The command that runs yt-dlp, or an empty list. The Windows app has the package but no yt-dlp.exe."""
+    if path := find_tool("yt-dlp"):
+        return [path]
+    return [sys.executable, "-m", "yt_dlp"] if importlib.util.find_spec("yt_dlp") else []
 
 
 def require(tool: str) -> str:
@@ -66,11 +79,15 @@ def check_cancelled() -> None:
         raise Cancelled("Stopped")
 
 
-def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
     """Run a command, turning a failure into a readable error."""
     check_cancelled()
     pipes = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE}
-    with subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd) as child:
+    try:
+        process = subprocess.Popen(cmd, **pipes, text=True, encoding="utf-8", errors="replace", cwd=cwd)
+    except OSError as e:
+        raise not_started(Path(cmd[0]).name, e) from e
+    with process as child:
         while True:
             try:
                 out, err = child.communicate(timeout=0.3 if getattr(_job, "cancel", None) else None)
@@ -86,9 +103,10 @@ def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[
                 child.kill()
                 raise
     proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
-    if proc.returncode != 0:
+    if check and proc.returncode != 0:
         tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
-        raise SplitclipError(f"{Path(cmd[0]).name} failed with exit code {proc.returncode}:\n{tail}")
+        name = cmd[2] if cmd[0] == sys.executable else Path(cmd[0]).name
+        raise SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
     return proc
 
 
@@ -133,7 +151,7 @@ def _pair(text: str) -> tuple[int, int]:
 def _probe_with_ffmpeg(path: Path) -> MediaInfo:
     """Read `ffmpeg -i` output, for machines without ffprobe."""
     cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path)]
-    text = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    text = run(cmd, check=False).stderr  # without an output file it always says that it failed
     streams = [line for line in text.splitlines() if re.match(r"\s*Stream #", line)]
     videos = [s for s in streams if ": Video:" in s]
     # Cover art is listed as a video stream too.
@@ -156,7 +174,7 @@ def _probe_with_ffmpeg(path: Path) -> MediaInfo:
 def probe(path: Path) -> MediaInfo:
     if not path.is_file():
         raise SplitclipError(f"Video not found: {path}")
-    if not shutil.which("ffprobe"):
+    if os.environ.get(APP_ENV) or not shutil.which("ffprobe"):
         return _probe_with_ffmpeg(path)
     entries = (
         "format=duration:stream=codec_type,width,height,sample_aspect_ratio,color_transfer"

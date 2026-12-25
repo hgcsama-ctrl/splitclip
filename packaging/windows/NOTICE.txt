@@ -1,0 +1,68 @@
+What is in this package
+=======================
+
+splitclip itself is free software under the MIT licence: see LICENSE.txt.
+https://github.com/hgcsama-ctrl/splitclip
+
+The rest was made by others and keeps its own licence. Some files that splitclip does not use were left out, such as
+PyAV, which faster-whisper asks for. The programs and libraries themselves were not changed.
+
+
+ffmpeg - GNU General Public License, version 3 or later
+-------------------------------------------------------
+File:     lib\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-v9.0.2.exe
+Version:  9.0.2-essentials_build-www.gyan.dev
+SHA-256:  3256173f3f8bffd7df12227c68adf68025edb1832273a9530688a7bb1ed8edec
+Built by: Gyan Doshi, https://www.gyan.dev/ffmpeg/builds/
+Licence:  licenses\GPL-3.0.txt
+
+splitclip starts ffmpeg as a separate program. You may use, copy, change and pass on ffmpeg under the GPL.
+
+The source code of ffmpeg and of the libraries in it that are under the GPL is in the file ffmpeg-source.zip, on the
+same page as this download: https://github.com/hgcsama-ctrl/splitclip/releases/latest
+It holds these files:
+
+  FFmpeg      https://github.com/FFmpeg/FFmpeg/archive/946fcce07b6dcd0331c8cc609192aeff5e1924f8.tar.gz
+  x264        https://code.videolan.org/videolan/x264/-/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee/x264.tar.gz
+  x265        https://github.com/Multicorewareinc/x265/archive/116b87573ed0cec20b75ccacd5641bf06f6e57bd.tar.gz
+  Xvid        https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.gz
+  vid.stab    https://github.com/georgmartius/vid.stab/archive/e2445c4081658318223762a696eb1c645c2d7168.tar.gz
+  Rubber Band https://github.com/breakfastquay/rubberband/archive/refs/tags/v4.0.0.tar.gz
+
+licenses\ffmpeg-libraries.txt names the other libraries in it, with their versions and where their source is.
+
+
+Python 3.13 - PSF licence: python\LICENSE.txt
+---------------------------------------------
+https://www.python.org
+
+
+Python packages
+---------------
+packages.txt lists them with their versions. Each one's licence is in its own folder in lib, in "dist-info",
+except these:
+
+  ctranslate2  MIT         licenses\ctranslate2.txt, and see Intel below
+  tokenizers   Apache 2.0  licenses\tokenizers.txt
+  onnxruntime  MIT         lib\onnxruntime\LICENSE and ThirdPartyNotices.txt
+
+
+Intel OpenMP and Intel oneMKL - Intel's own terms
+-------------------------------------------------
+ctranslate2 comes with Intel's OpenMP library (lib\ctranslate2\libiomp5md.dll) and has parts of Intel's oneAPI Math
+Kernel Library inside ctranslate2.dll. They are not open source. You may use them and pass them on unchanged under
+licenses\intel-openmp.txt and licenses\intel-onemkl.txt.
+
+
+Speech models
+-------------
+Whisper "small" by OpenAI, converted by SYSTRAN - MIT: licenses\whisper-model.txt
+https://huggingface.co/Systran/faster-whisper-small
+
+Silero VAD, which finds the parts with speech (in lib\faster_whisper\assets) - MIT: licenses\silero-vad.txt
+https://github.com/snakers4/silero-vad
+
+
+Microsoft Visual C++ runtime - Microsoft's own terms
+----------------------------------------------------
+The files msvcp140*.dll, vcruntime140*.dll and concrt140.dll in the python folder. (c) Microsoft Corporation.

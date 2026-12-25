@@ -1,9 +1,10 @@
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from splitclip import overlay
+from splitclip import overlay, srt
 from splitclip.audit import audit
 from splitclip.cli import build_parser, main
 from splitclip.errors import SplitclipError
@@ -98,6 +99,34 @@ def test_demo_renders_and_passes_the_audit(demo_dir, tmp_path, capsys):
     assert all((tmp_path / f"demo.{ext}").stat().st_size for ext in ("srt", "cover.jpg", "sheet.jpg"))
     assert result["video"].endswith("demo.mp4")
     assert audit(tmp_path / "demo.mp4").problems == []
+
+
+@pytest.mark.ffmpeg
+def test_a_clip_without_words_for_another_editor(demo_dir, tmp_path, capsys):
+    spec = json.loads((demo_dir / "demo.json").read_text(encoding="utf-8"))
+    assert main(["render", str(demo_dir / "demo.json"), "-o", str(tmp_path), "--clean", "--json"]) == 0
+    video, first, second = files = [Path(f) for f in json.loads(capsys.readouterr().out)]
+    assert sorted(files) == sorted(tmp_path.iterdir())
+    assert probe(video).duration == pytest.approx(sum(s["end"] - s["start"] for s in spec["shots"]), abs=0.1)
+    cues = [srt.parse(f.read_text(encoding="utf-8")) for f in (first, second)]
+    assert all(len(cue.lines) == 1 for language in cues for cue in language)
+    pairs = [(sub["text"], sub.get("translation")) for shot in spec["shots"] for sub in shot["subs"]]
+    assert [c.lines[0].split("：")[-1] for c in cues[0]] == [text for text, _ in pairs]  # some name the speaker
+    assert [c.lines[0] for c in cues[1]] == [other for _, other in pairs if other]
+
+    # Where the words would be, there is nothing.
+    main(["render", str(demo_dir / "demo.json"), "-o", str(tmp_path / "words")])
+    at = str(cues[0][0].start + 0.3)
+    pictures = [
+        subprocess.run(
+            [require("ffmpeg"), "-v", "error", "-ss", at, "-i", f, "-frames:v", "1", "-f", "rawvideo", "-"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        for f in (video, tmp_path / "words" / "demo.mp4")
+    ]
+    changed = sum(abs(a - b) > 90 for a, b in zip(*pictures, strict=True)) / len(pictures[0])
+    assert 0.002 < changed < 0.1
 
 
 @pytest.mark.ffmpeg

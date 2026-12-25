@@ -1,14 +1,17 @@
 import json
+import os
 import re
+import sys
 import threading
 import time
 import urllib.error
 import urllib.request
 from importlib.resources import files
+from pathlib import Path
 
 import pytest
 
-from splitclip import speech, srt
+from splitclip import media, speech, srt
 from splitclip.app import KEY_HEADER, Server, _first_words, build_spec
 from splitclip.errors import SplitclipError
 from splitclip.media import ffmpeg, probe
@@ -99,6 +102,47 @@ def test_a_missing_speech_model_is_noticed(monkeypatch, tmp_path):
     assert not speech.ready("no-such-model") and not speech.ready(str(tmp_path / "model.bin"))
     (tmp_path / "model.bin").touch()
     assert speech.ready(str(tmp_path / "model.bin")) and speech.ready(str(tmp_path))
+
+
+def test_a_program_that_cannot_start_says_why(monkeypatch, tmp_path):
+    refused = OSError("[WinError 4551] An Application Control policy has blocked this file")
+
+    def refuse(*_, **__):
+        raise refused
+
+    monkeypatch.setattr(media.subprocess, "Popen", refuse)
+    with pytest.raises(SplitclipError, match="^Windows blocked ffmpeg.exe: "):
+        media.run(["C:/ffmpeg.exe" if os.name == "nt" else "/x/ffmpeg.exe", "-version"])
+    refused = OSError("DLL load failed while importing _ext: 应用程序控制策略已阻止此文件。")
+    with pytest.raises(SplitclipError, match="^Windows blocked ffmpeg: "):
+        media.run(["ffmpeg"])
+    refused = FileNotFoundError(2, "No such file or directory")
+    with pytest.raises(SplitclipError, match="^Could not start ffmpeg: "):
+        media.run(["ffmpeg"])
+
+    monkeypatch.setitem(sys.modules, "ctranslate2", None)  # as if its files were gone
+    with pytest.raises(SplitclipError, match="^Could not start the speech engine: "):
+        speech._faster_whisper(tmp_path / "a.wav", "small", "auto", print)
+
+
+def test_the_windows_app_brings_its_own_tools(monkeypatch):
+    monkeypatch.setattr(media.shutil, "which", lambda name, path=None: None if path else f"/system/{name}")
+    assert media.find_ffmpeg() == "/system/ffmpeg"
+    assert media.downloader() == ["/system/yt-dlp"]
+    monkeypatch.setenv(media.APP_ENV, "1")
+    imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
+    monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", lambda: "the one in the package")
+    assert media.find_ffmpeg() == "the one in the package"
+    if there := list(Path(imageio_ffmpeg.__file__).parent.glob("binaries/ffmpeg-*")):
+
+        def refuse():
+            raise RuntimeError("No ffmpeg exe could be found")
+
+        monkeypatch.setattr(imageio_ffmpeg, "get_ffmpeg_exe", refuse)
+        assert media.find_ffmpeg() == str(there[0])  # so that running it tells why it doesn't start
+    monkeypatch.setattr(media.shutil, "which", lambda name, path=None: None)
+    monkeypatch.setattr(media.importlib.util, "find_spec", lambda name: name == "yt_dlp")
+    assert media.downloader() == [sys.executable, "-m", "yt_dlp"]
 
 
 def test_long_clips_are_allowed_in_the_editor():
@@ -216,6 +260,83 @@ def test_upload_edit_and_export(client, demo_dir):
     )
     client.json(f"/api/project/{pid}/delete", {})
     assert not folder.exists() and client.json("/api/state")["projects"] == []
+
+
+@pytest.mark.ffmpeg
+def test_a_clip_can_go_to_another_editor(client, demo_dir, monkeypatch):
+    pid = json.loads(client("/api/upload?name=talk.mp4", (demo_dir / "demo-source.mp4").read_bytes(), "PUT")[1])["id"]
+    lines = "1\n00:00:01,000 --> 00:00:02,000\nhi\n你好\n"
+    edits = client.json(f"/api/project/{pid}/srt", {"text": lines}) | {"segments": [{"start": 0.5, "end": 3}]}
+    saved = client.json(f"/api/project/{pid}/save", edits)
+    client.json(f"/api/project/{pid}/export", {"base": saved["revs"]})
+    client.finish(pid)
+    client.json(f"/api/project/{pid}/clean", {})
+    files = client.finish(pid)
+    folder = client.server.studio.folder(pid) / "out" / "clean"
+    assert files == sorted(p.name for p in folder.iterdir()) and len(files) == 3
+    assert client.json(f"/api/project/{pid}")["fresh"]
+
+    # An attempt that failed changes nothing about the clip that is there.
+    spec = client.server.studio.folder(pid) / "spec.json"
+    before = spec.read_bytes()
+    revs = client.json(f"/api/project/{pid}/save", {"segments": [{"start": 0.5, "end": 9}]})["revs"]
+
+    def fail(*_):
+        raise SplitclipError("no")
+
+    with monkeypatch.context() as m:
+        m.setattr("splitclip.app.render", fail)
+        client.json(f"/api/project/{pid}/export", {"base": revs})
+        with pytest.raises(AssertionError, match="no"):
+            client.finish(pid)
+    assert spec.read_bytes() == before and folder.exists()
+    client.json(f"/api/project/{pid}/export", {"base": revs})
+    client.finish(pid)
+    assert spec.read_bytes() != before
+    assert not folder.exists()  # it showed the clip that was just replaced
+
+
+def test_a_report_keeps_names_and_links_out(client, tmp_path):
+    def report(**about):
+        return client.json("/api/report", about)["text"]
+
+    assert "Last error" not in report()
+    assert client.fails("/api/upload?name=my%20secret.mp4", b"not a video", "PUT") == 400
+    text = report()
+    assert "Last error" in text and ("Invalid data" in text or "No video stream" in text)  # with and without ffprobe
+    assert "secret" not in text and str(tmp_path) not in text
+    assert client.fails("/api/project/anna-s-secret") == 400
+    assert report(project="anna-s-secret").splitlines()[-1] == "project: No project called [video]"
+    assert "On screen: 找不到视频：[video]" in report(seen=["找不到视频：/x/Anna's secret.mp4"])
+
+    home = tmp_path / "home"
+    for trouble, left in (
+        ("ERROR: [generic] SECRET?token=secret: Unable to download", "ERROR: [generic] [video]: Unable to download"),
+        ("WARNING: [youtube] SECRET: This is old", "WARNING: [youtube] [video]: This is old"),
+        ("ERROR: [generic] Unable to open it: HTTP 403", "ERROR: [generic] Unable to open it: HTTP 403"),
+        ("See https://me:secret@example.com/watch?v=secret for more", "See https://example.com/… for more"),
+        (r"C:\Users\secret\clips\a.json: Permission denied", r"C:\Users\…\clips\a.json: Permission denied"),
+        ("Error opening /Volumes/My Disk/Anna's secret.mov", "Error opening [file].mov"),
+        (f"Can't open {home / 'secret' / 'project.json'}", f"Can't open {Path('[projects]', '…', 'project.json')}"),
+        ("Subtitle is too long to read on screen, split it up: 'my secret'...", None),
+        ("This text needs the FriBidi library to be drawn correctly: 'secret'. Install it", None),
+        ("No font here can draw 'secret'. Set a font", None),
+    ):
+        client.server.studio.note(trouble)
+        last = report().splitlines()[-1]
+        assert "secret" not in last.lower() and left in (last, None), last
+
+
+@pytest.mark.ffmpeg
+def test_a_report_knows_every_project(client, tmp_path):
+    video = tmp_path / "Anna's plan B.mp4"
+    ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=30:d=2", video)
+    project = client.json("/api/open", {"path": str(video)})
+    client.server.studio.note(f"shots[0]: ends at 4.9s but {video.name} is 2.00s long, see {project['id']}")
+    for about in ({}, {"project": project["id"]}):
+        text = client.json("/api/report", about)["text"]
+        assert text.endswith("shots[0]: ends at 4.9s but [video] is 2.00s long, see [project]")
+        assert ("320x180" in text) == bool(about)
 
 
 @pytest.fixture

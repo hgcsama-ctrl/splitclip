@@ -1,0 +1,100 @@
+name: Windows app
+
+# Builds splitclip-windows.zip, uses it on a clean Windows computer, and adds it to the release.
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/windows-app.yml", "pyproject.toml", "src/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The download link always points to the newest release, so the last good app stays there until the new one is ready.
+  keep:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - run: |
+          before=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest --jq '.[].tagName' | grep -vx "$TAG" | head -1)
+          if gh release download "$before" -p splitclip-windows.zip -p ffmpeg-source.zip; then
+            gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip
+          fi
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v6
+        with:
+          path: build/windows
+          key: windows-${{ hashFiles('packaging/windows/build.py') }}
+      - run: pip install build && python -m build --wheel
+      - run: python packaging/windows/build.py dist/*.whl
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-app
+          path: |
+            dist/splitclip-windows.zip
+            dist/ffmpeg-source.zip
+          compression-level: 0
+          retention-days: 5
+
+  test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-app
+          path: dist
+      - run: python packaging/windows/test.py dist/splitclip-windows.zip
+        env:
+          PYTHONUTF8: "1"
+      # Beginners won't argue with a virus warning, so look for one before they do.
+      - name: Scan it with Microsoft Defender
+        shell: pwsh
+        run: |
+          Expand-Archive dist/splitclip-windows.zip scan
+          $scanner = Get-ChildItem "$env:ProgramData/Microsoft/Windows Defender/Platform/*/MpCmdRun.exe" | Select-Object -Last 1
+          if (-not $scanner) { $scanner = Get-Item "$env:ProgramFiles/Windows Defender/MpCmdRun.exe" }
+          & $scanner -Scan -ScanType 3 -File (Resolve-Path scan).Path -DisableRemediation
+          if ($LASTEXITCODE) { exit 1 }
+
+  publish:
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.test.result == 'success' }}
+    needs: [keep, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-app
+      # Replacing a file deletes the old one first, so don't leave it at one attempt.
+      - run: |
+          for wait in 10 30 60 0; do
+            gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip --clobber && exit 0
+            sleep $wait
+          done
+          exit 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}

@@ -1,0 +1,29 @@
+name: 卡住了 / I'm stuck
+description: 用着用着卡住了，中文说就行。Something got in your way. No technical words needed.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 卡在哪一步？ / Where did you get stuck?
+      description: |
+        你点了什么，看到了什么？截图可以直接粘贴进来。这里谁都看得到，别放私人的视频和字幕。
+        What did you press, and what did you see? You can paste a screenshot here. Everybody can read this page, so leave out private videos and subtitles.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: 电脑 / Computer
+      options:
+        - Windows，下载的压缩包 / Windows, the zip
+        - Windows，用命令装的 / Windows, installed with a command
+        - Mac
+        - Linux
+  - type: textarea
+    id: report
+    attributes:
+      label: 编辑器给的信息 / What the editor says
+      description: |
+        点编辑器右上角的「卡住了？」，复制里面的文字，粘贴到这里。编辑器打不开就空着。
+        Press "Stuck?" at the top of the editor, copy the text and paste it here. Leave this empty if the editor doesn't open.

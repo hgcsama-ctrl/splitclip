@@ -6,7 +6,7 @@ import json
 import math
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -261,7 +261,7 @@ def _outputs(out_dir: Path, name: str) -> dict[str, Path]:
 def check_outputs(spec: Spec, out_dir: Path, name: str) -> None:
     """Refuse to write over a source video, even through a link or another spelling of its path."""
     sources = [src for src in dict.fromkeys(shot.src for shot in spec.shots) if src.exists()]
-    for out in _outputs(out_dir, name).values():
+    for out in (*_outputs(out_dir, name).values(), out_dir / f"{name}.clean.mp4"):
         for src in sources:
             if out.exists() and out.samefile(src):
                 raise SplitclipError(
@@ -298,24 +298,7 @@ def render(
     check_text(spec, ratio or spec.format, infos)
     out_dir.mkdir(parents=True, exist_ok=True)
     result = RenderResult(**_outputs(out_dir, name), duration=spec.duration)
-    with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
-        work = Path(tmp)
-        names = []
-        for i, shot in enumerate(spec.shots):
-            log(f"[{i + 1}/{len(spec.shots)}] {shot.sid} ({shot.duration:.2f}s)")
-            scale = TEXT_SIZES[spec.subtitle_size]
-            names.append(_render_shot(shot, infos[shot.src], canvas, work, f"{i:03d}", scale).name)
-        listing = work / "concat.txt"
-        listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
-        log("joining shots")
-        part = out_dir / f".{name}.part.mp4"  # a failed render must not damage an earlier one
-        ffmpeg(
-            "-f", "concat", "-safe", "0", "-i", listing,
-            "-af", _loudness_filter(listing),
-            "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
-        )  # fmt: skip
-        part.replace(result.video)
+    _join(spec, infos, canvas, result.video, log)
     result.srt.write_text(srt.dump(srt.from_spec(spec)), encoding="utf-8")
     last = max(0.0, spec.duration - 0.1)
     cover_at = spec.duration / 2 if spec.cover_at is None else spec.cover_at
@@ -327,3 +310,45 @@ def render(
         (round(480 * canvas.width / canvas.height), 480),
     )
     return result
+
+
+def render_clean(
+    spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None, ratio: str = "", name: str = ""
+) -> list[Path]:
+    """The same clip without words in the picture, and a subtitle file for each language.
+
+    Jianying, CapCut, Premiere and others can import these, so people can go on editing there.
+    """
+    canvas, name = Canvas.of(ratio or spec.format), name or spec.id
+    check_outputs(spec, out_dir, name)
+    infos = check_sources(spec, probe)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    video = out_dir / f"{name}.clean.mp4"
+    _join(replace(spec, shots=tuple(replace(shot, subs=()) for shot in spec.shots)), infos, canvas, video, log)
+    files, cues = [video], srt.from_spec(spec)
+    for n, end in enumerate(("main", "second")):
+        if lines := [srt.Cue(c.start, c.end, (c.lines[n],)) for c in cues if len(c.lines) > n]:
+            files.append(out_dir / f"{name}.{end}.srt")
+            files[-1].write_text(srt.dump(lines), encoding="utf-8")
+    return files
+
+
+def _join(spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path, log: Callable[[str], None]) -> None:
+    with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
+        work = Path(tmp)
+        names = []
+        for i, shot in enumerate(spec.shots):
+            log(f"[{i + 1}/{len(spec.shots)}] {shot.sid} ({shot.duration:.2f}s)")
+            scale = TEXT_SIZES[spec.subtitle_size]
+            names.append(_render_shot(shot, infos[shot.src], canvas, work, f"{i:03d}", scale).name)
+        listing = work / "concat.txt"
+        listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
+        log("joining shots")
+        part = video.with_name(f".{video.stem}.part.mp4")  # a failed render must not damage an earlier one
+        ffmpeg(
+            "-f", "concat", "-safe", "0", "-i", listing,
+            "-af", _loudness_filter(listing),
+            "-c:v", "libx264", "-crf", "18", "-preset", "medium", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
+        )  # fmt: skip
+        part.replace(video)

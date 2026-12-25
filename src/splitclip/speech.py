@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from . import srt
-from .errors import SplitclipError
+from .errors import SplitclipError, not_started
 from .media import check_cancelled, ffmpeg, probe, require, run
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
+DEVICE_ENV = "SPLITCLIP_WHISPER_DEVICE"  # "cuda" for an NVIDIA card with the CUDA libraries installed
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
 DEFAULT_MODEL = "small"
 CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
@@ -127,13 +128,29 @@ def _samples(wav: Path) -> Any:
 
 
 def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], None]) -> list[srt.Cue]:
-    import ctranslate2
-    from faster_whisper import WhisperModel
+    os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # onnxruntime would report to Microsoft
+    try:
+        import ctranslate2
+        import onnxruntime
+        from faster_whisper import WhisperModel
+
+        onnxruntime.disable_telemetry_events()  # the same in Windows
+    except (ImportError, OSError) as e:  # a file is missing, or something on the computer took it away
+        raise not_started("the speech engine", e) from e
 
     ctranslate2.set_log_level(logging.ERROR)  # it suggests other devices on every run
     try:
-        loaded = WhisperModel(model, device="auto", compute_type="auto")
+        # Not "auto": with an NVIDIA card but without NVIDIA's CUDA libraries, that stops the whole program.
+        how = {"device": os.environ.get(DEVICE_ENV) or "cpu", "compute_type": "auto"}
+        try:  # a model that is here needs no network, and some networks answer with an error
+            loaded = WhisperModel(model, **how, local_files_only=ready(model))
+        except Exception:
+            if os.path.isdir(model) or not ready(model):
+                raise
+            loaded = WhisperModel(model, **how)  # some of its files are missing
     except Exception as e:
+        if os.path.isdir(model):
+            raise SplitclipError(f"Could not open the speech model in {model}: {e}") from e
         raise SplitclipError(
             f"Could not load the speech model {model!r}: {e}\n"
             "The first run downloads it from huggingface.co. If that site is blocked for you, "

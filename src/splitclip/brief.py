@@ -30,6 +30,7 @@ from .spec import FPS, Shot, Spec, check_sources, parse_spec
 
 PAGE = 12_000  # bytes of transcript printed at once: about 4,000 tokens in English or Chinese
 BLOCK = 20.0  # seconds per line in the overview of a long video
+CALM = 120.0  # in a longer video, a picture of the whole says too little about the part somebody chooses
 ROW = 6  # frames side by side in the picture that shows a finished clip
 LOOK = "look.jpg"
 CHECK = "check.jpg"
@@ -41,14 +42,14 @@ Answer with lines like these, piped into: splitclip cut {folder} - --for douyin
 CUT 12.5-31.0          source seconds; repeat the line to join pieces
 CAM x,y,w,h            a camera box in the picture: tall clips stack CAM above SCREEN.
 SCREEN x,y,w,h         Source pixels, read off the ruler; tight, near 1.2:1, wider loses its sides
-BOX x,y,w,h            instead of both: show only this part, such as one person in a wide video
-CUT 40-44 FIT          this piece shows the whole picture; or give it its own CAM, SCREEN or BOX
+BOX x,y,w,h            or only this part, such as one person; square or taller fills a tall clip
+CUT 40-44 FIT          a piece with the whole picture, or with its own CAM, SCREEN or BOX
 7|translation          line 7 of the transcript; the translation is the big line
-8*|translation         gold line (8! is red); use it once or twice
+8*|translation         gold line (8! is red); once or twice
 9||text                corrects a misheard line; 9|translation|text does both
 10|-                   hides a line
-Optional: ONLY translation, ONLY original, TOP original (the big line), SIZE normal or huge,
-COVER 4.0 (second of the finished clip)"""
+Optional: ONLY translation, ONLY original, TOP original, SIZE normal, SIZE huge, COVER 4.0
+(second of the clip)"""
 
 
 def _load(folder: Path) -> tuple[dict[str, Any], list[srt.Cue]]:
@@ -117,7 +118,7 @@ def _overview(cues: list[srt.Cue], first: float, last: float) -> list[tuple[floa
 @dataclass
 class Brief:
     folder: Path
-    picture: Path
+    picture: Path | None  # only for a part, or a short video
     width: int
     height: int
     duration: float
@@ -135,10 +136,10 @@ class Brief:
             until = "" if self.to is None else f" --to {self.to:g}"
             more = f"splitclip brief {folder} --from {self.more_from:g}{until}"
             tail.append(f"There is more, about {self.pages - 1} pages: {more}")
-        if self.overview:
+        if not self.picture:
             tail.append(
-                f"This is an overview. For numbered lines and a picture: splitclip brief {folder} --from SECONDS "
-                "--to SECONDS"
+                f"Choose a part. For its numbered lines, a picture and how to answer: splitclip brief {folder} "
+                "--from SECONDS --to SECONDS"
             )
         else:
             head.append(f"picture: {self.picture}")
@@ -187,15 +188,15 @@ def brief(
     end = info.duration if last is None else last
     if not 0 <= first < min(end, info.duration):
         raise SplitclipError(f"--from {first:g} --to {end:g} is not a part of this {info.duration:.0f} second video.")
-    # A part has a picture of its own: the camera is often somewhere else than in the rest of the video.
-    look = folder / (LOOK if last is None else f"look-{first:g}-{last:g}.jpg")
-    if not look.is_file():
-        part = (0.0, info.duration) if last is None else (first, min(end, info.duration))
-        look_sheet(video, info.width, info.height, *part, look)
-
     rows, overview = _lines(cues, first, end), False
     if last is None and sum(len(text.encode()) + 1 for _, text in rows) > page:
         rows, overview = _overview(cues, first, end), True
+    look = None
+    if last is not None or not (overview or info.duration > CALM):
+        # Each part has a picture of its own: the camera is often somewhere else than in the rest of the video.
+        look = folder / (LOOK if last is None else f"look-{first:g}-{last:g}.jpg")
+        if not look.is_file():
+            look_sheet(video, info.width, info.height, 0.0 if last is None else first, min(end, info.duration), look)
     shown: list[str] = []
     used, more = 0, None
     for at, text in rows:
@@ -412,7 +413,7 @@ def check_sheet(spec: Spec, times: list[float], videos: list[Path], out: Path) -
         info, wanted, columns = probe(video), times, ROW
         if info.width > info.height:
             columns = ROW // 2
-            if n and all(shot.layout != "crop" for shot in spec.shots):  # the whole picture: no box can be wrong
+            if n:  # a wide clip shows the whole picture, so no box can be wrong
                 wanted = times[len(times) // 6 :: len(times) // 3][:3]
         w, h = 1080 // columns, round(1080 / columns * info.height / info.width)
         strip = Image.new("RGB", (1080, h * -(-len(wanted) // columns)))
@@ -478,7 +479,7 @@ def _look_for_changes(spec: Spec, infos: dict[Path, MediaInfo], wide: bool) -> t
     """Moments of the clip just after a box got another picture, as times, problems and notes."""
     after, cam, box, at = [], [], [], 0.0
     for shot in spec.shots:
-        if shot.pic_crop or (shot.cam_crop and not wide):  # a wide clip shows the whole picture instead of the camera
+        if (shot.pic_crop or shot.cam_crop) and not wide:  # a wide clip shows the whole picture
             for change in box_changes(shot, infos[shot.src]):
                 after.append(at + min(change + 0.3, shot.duration - 0.05))
                 (box if shot.pic_crop else cam).append(f"{shot.start + change:.2f}")

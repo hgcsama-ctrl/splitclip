@@ -114,17 +114,20 @@ def test_overview_is_shorter_and_keeps_every_word():
     assert all(f"word{i}" in " ".join(text for _, text in rows).split() for i in range(100))
 
 
-def test_brief_pages_and_zooms(tmp_path):
+def test_brief_pages_and_zooms(tmp_path, monkeypatch):
     cues = [srt.Cue(i * 0.02, i * 0.02 + 0.01, (f"word{i}",)) for i in range(300)]
     folder = prepared(tmp_path, cues)
     short = str(brief(str(folder), tmp_path, page=100_000))
     assert "1|0.0-0.0|word0" in short and "CUT 12.5-31.0" in short
     long = str(brief(str(folder), tmp_path, page=500))
-    assert "This is an overview" in long and "CUT" not in long
+    assert "Choose a part" in long and "CUT" not in long and "picture:" not in long
     zoom = str(brief(str(folder), tmp_path, first=1, last=5, page=500))
-    assert "|word" in zoom and "There is more" in zoom and "--to 5" in zoom
+    assert "|word" in zoom and "There is more" in zoom and "--to 5" in zoom and "look-1-5.jpg" in zoom
     with Image.open(folder / "look.jpg") as im:
         assert max(im.size) <= 960
+    monkeypatch.setattr("splitclip.brief.CALM", 5)  # in a longer video the whole says too little about a part
+    calm = str(brief(str(folder), tmp_path, page=100_000))
+    assert "1|0.0-0.0|word0" in calm and "Choose a part" in calm and "picture:" not in calm
 
 
 def test_cut_renders_checks_and_draws_one_picture(tmp_path, capsys):

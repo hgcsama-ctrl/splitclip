@@ -4,7 +4,7 @@
 
 [English](README.md) | 简体中文
 
-**[⬇ 下载 Windows 版](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**（约 590 MB，解压双击就能用） · [Mac 和 Linux](#mac-和-linux) · [让 Agent 来剪](#让编程-agent-来剪) · [看演示视频](https://www.bilibili.com/video/BV18MSYzSEx2/)
+**[⬇ 下载 Windows 版](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**（约 560 MB，解压双击就能用） · [Mac 和 Linux](#mac-和-linux) · [让 Agent 来剪](#让编程-agent-来剪) · [看演示视频](https://www.bilibili.com/video/BV18MSYzSEx2/)
 
 <a href="https://www.bilibili.com/video/BV18MSYzSEx2/"><img src="docs/assets/before-after.gif" width="820" alt="左边是横屏原视频，框出了人脸和屏幕；右边是剪好的竖屏短片，中间有中英双语字幕"></a>
 
@@ -38,7 +38,7 @@
    uvx --python 3.12 "splitclip[all]"
    ```
 
-浏览器会自动打开编辑器。用的时候别关终端，用完在终端里按 Ctrl+C 退出。第一次自动生成字幕会下载约 500 MB 的语音模型，之后可以离线使用。
+第一次要下载约 120 MB，等一两分钟。浏览器会自动打开编辑器。用的时候别关终端，用完在终端里按 Ctrl+C 退出。**下次再用，还是运行第 2 步这条命令。** 第一次自动生成字幕会下载约 500 MB 的语音模型，之后可以离线使用。
 
 - 要更新，运行一次 `uvx --python 3.12 "splitclip[all]@latest"`。
 - 不需要自己装 ffmpeg。Linux 要装一款中文字体：`sudo apt install fonts-noto-cjk`。
@@ -48,6 +48,8 @@
 
 选一个视频，或者先点**用示例试试**。项目都存在用户目录下的 `splitclip` 文件夹里，想换地方就设置 `SPLITCLIP_HOME`。
 
+装不上，或者卡住了？到 [B 站视频的评论区](https://www.bilibili.com/video/BV18MSYzSEx2/)说一声，不用 GitHub 账号。
+
 <details>
 <summary><b>遇到问题</b></summary>
 
@@ -55,11 +57,13 @@
 | --- | --- |
 | Windows 说「智能应用控制」拦住了，没有运行按钮 | 右键下载来的压缩包，点「属性」，勾上「解除锁定」，再重新解压。还是不行，说明这台电脑只让运行它信任的程序，换一台试试。 |
 | 提示找不到 `uvx` | 新开一个终端窗口，旧窗口还不认识刚装好的 uv。 |
+| 第 2 步的命令一直下不动，或者报错 Request failed | 多半是连不上 GitHub 或 PyPI。先在同一个终端里运行这两行，换成国内镜像，再运行第 2 步的命令：<br>`export UV_PYTHON_INSTALL_MIRROR=https://mirror.nju.edu.cn/github-release/astral-sh/python-build-standalone`<br>`export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple`<br>这是南京大学和清华大学的镜像，不是我们维护的。 |
 | 浏览器没有打开 | 把终端（黑色窗口）里 splitclip is open at 后面的地址复制到浏览器。 |
 | 语音模型下载失败 | 多半是打不开 huggingface.co。在同一个终端里设置镜像，再重新启动 splitclip。macOS、Linux：`export HF_ENDPOINT=https://hf-mirror.com`；PowerShell：`$env:HF_ENDPOINT = "https://hf-mirror.com"`。这是第三方镜像，也可以换成你信任的其他地址。 |
 | 字幕错得很多 | 在第 2 步「改字幕」里点「更多」，把「自动识别」改成具体的语言，再点「重新听写」。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。Windows 版这样设：按 Win+R，运行 `setx SPLITCLIP_WHISPER_MODEL medium`，再重新打开 splitclip。它会下载约 1.5 GB，只下一次，要能打开 huggingface.co。 |
 | 提示 No Chinese-capable font found | 安装 Noto Sans CJK，或者把 `SPLITCLIP_FONT` 设成一个字体文件。 |
-| 其他问题 | 点编辑器右上角的「卡住了？」，把里面的文字发给作者。编辑器打不开，就[直接说一声](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml)，中文就行。 |
+| Mac 上不想要了 | 先把做好的视频存到别处，再删掉用户目录下的 `splitclip` 文件夹。然后在终端运行 `uv cache clean`，删掉下载来的程序；再删掉 `~/.cache/huggingface`，那是语音模型。后两步会影响其他用到 uv 或 Hugging Face 的软件。 |
+| 其他问题 | 点编辑器右上角的「卡住了？」，把里面的文字发给作者。编辑器打不开，就到 [B 站视频的评论区](https://www.bilibili.com/video/BV18MSYzSEx2/)说一声，写上黑色窗口里最后几行字。有 GitHub 账号的，也可以[在这里说](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml)。 |
 
 </details>
 
@@ -87,7 +91,7 @@
 Claude Code、Codex、Gemini CLI、Cursor、OpenCode 等支持 skill 的 Agent 都能用，在 T3 Code 这类工具里运行它们也一样。装一次就行：
 
 ```bash
-npx skills add hgcsama-ctrl/splitclip
+npx skills add hgcsama-ctrl/splitclip -g
 ```
 
 没有 Node 的话，用这条，效果一样：

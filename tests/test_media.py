@@ -128,6 +128,26 @@ def test_every_step_uses_the_first_audio_track(tmp_path, monkeypatch):
     assert heard["peak"] > 1000  # the second track is silent
 
 
+def test_only_the_chosen_part_is_heard(tmp_path, monkeypatch):
+    video, heard = tmp_path / "beep.mkv", []
+    # The sound starts one second after the picture, with a tone from second 4 to 5.
+    ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=10:d=8", "-itsoffset", "1", "-f", "lavfi", "-i",
+           "sine=300:d=7,volume=0:enable='not(between(t,3,4))'", "-c:v", "ffv1", "-c:a", "flac", video)  # fmt: skip
+    monkeypatch.setattr(speech, "engine", lambda model="": "fake")
+
+    def listen(wav, *_):
+        with wave.open(str(wav), "rb") as f:
+            loud = [i for i, v in enumerate(array("h", f.readframes(f.getnframes()))) if abs(v) > 500]
+            heard.append([round(n / speech.RATE, 1) for n in (loud[0], loud[-1], f.getnframes())])
+        return []
+
+    monkeypatch.setattr(speech, "_faster_whisper", listen)
+    speech.transcribe(video)
+    speech.transcribe(video, start=0.5, end=5.5)
+    speech.transcribe(video, start=3.0)
+    assert heard == [[4.0, 5.0, 8.0], [3.5, 4.5, 5.0], [1.0, 2.0, 5.0]]
+
+
 @pytest.mark.parametrize("reader", [probe, _probe_with_ffmpeg])
 def test_stretched_pixels_and_odd_sizes(tmp_path, reader, monkeypatch):
     video = tmp_path / "dvd.mkv"

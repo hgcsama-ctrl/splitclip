@@ -1,8 +1,12 @@
 import subprocess
+import threading
+import wave
+from types import SimpleNamespace
 
 import pytest
 
-from splitclip import speech, srt
+from splitclip import media, speech, srt
+from splitclip.errors import Cancelled
 
 
 @pytest.mark.parametrize(
@@ -63,3 +67,65 @@ def test_lines_start_with_the_voice():
 def test_no_flicker_between_lines():
     cues = [srt.Cue(0, 1, ("a",)), srt.Cue(1.4, 2, ("b",)), srt.Cue(3, 3.9, ("c",))]
     assert [c.end for c in speech._readable(cues)] == [1.4, 2.2, 3.9]
+
+
+class Model:
+    """Says one sentence in every piece."""
+
+    model = SimpleNamespace(is_multilingual=True)
+
+    def __init__(self, language="en"):
+        self.language, self.heard = language, []
+
+    def detect_language(self, samples, vad_filter):
+        return self.language, 0.9, []
+
+    def transcribe(self, samples, **options):
+        self.heard.append((len(samples) / speech.RATE, options["language"], options["initial_prompt"]))
+        word = SimpleNamespace(start=2.0, end=4.0, word=" 你好," if self.language == "zh" else " Hello,")
+        return [SimpleNamespace(end=4.0, words=[word], temperature=0.0, tokens=[len(self.heard)])], None
+
+
+@pytest.fixture
+def long_sound(tmp_path, monkeypatch):
+    with wave.open(str(tmp_path / "a.wav"), "wb") as f:
+        f.setparams((1, 2, speech.RATE, 0, "NONE", ""))
+        f.writeframes(bytes(2 * 1000 * speech.RATE))
+    # These need the speech package.
+    monkeypatch.setattr(speech, "_samples", lambda sound, seconds: sound.readframes(seconds * speech.RATE)[::2])
+    monkeypatch.setattr(speech, "_piece", speech._samples)
+    monkeypatch.setattr(speech, "_snap", lambda words, samples: words)
+    with wave.open(str(tmp_path / "a.wav"), "rb") as f:
+        yield f
+
+
+def test_long_sound_is_heard_piece_by_piece(long_sound):
+    model, said, seen = Model("zh"), [], []
+    cues = speech._listen(model, long_sound, "auto", said.append, 100.0, lambda c, until: seen.append((c, until)))
+    assert model.heard == [(60, "zh", speech.HINTS["zh"]), (600, "zh", [1]), (340, "zh", [1, 2])]
+    assert [(c.start, c.end, c.lines) for c in cues] == [(t, t + 2, ("你好",)) for t in (102, 162, 762)]
+    assert seen == [(cues[:1], 160), (cues[:2], 760), (cues, 1100)]
+    assert said == [f"listening {n}%" for n in (0, 0, 6, 66)]
+
+
+def test_stopping_keeps_what_was_heard(long_sound):
+    stop, seen = threading.Event(), []
+    media.cancel_with(stop)
+    try:
+        with pytest.raises(Cancelled):
+            speech._listen(Model(), long_sound, "en", lambda _: None, 0.0, lambda c, _: seen.append(c) or stop.set())
+    finally:
+        media.cancel_with(None)
+    assert [c.lines for c in seen[0]] == [("Hello,",)]
+
+
+def test_pieces_are_cut_where_it_is_quiet(tmp_path):
+    numpy = pytest.importorskip("numpy")
+    sound = (numpy.sin(numpy.arange(40 * speech.RATE) * 0.4) * 9000).astype("<i2")
+    sound[17 * speech.RATE : 18 * speech.RATE] = 0
+    with wave.open(str(tmp_path / "a.wav"), "wb") as f:
+        f.setparams((1, 2, speech.RATE, 0, "NONE", ""))
+        f.writeframes(sound.tobytes())
+    with wave.open(str(tmp_path / "a.wav"), "rb") as f:
+        first, second = speech._piece(f, 20), speech._piece(f, 60)
+    assert 17 < len(first) / speech.RATE < 18 and len(first) + len(second) == len(sound)

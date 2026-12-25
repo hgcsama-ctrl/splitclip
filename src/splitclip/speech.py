@@ -36,6 +36,10 @@ HINTS = {
 }
 
 Word = tuple[float, float, str]  # start, end, text
+OnCues = Callable[[list[srt.Cue], float], None]
+RATE = 16000  # samples per second, what Whisper needs
+# How many seconds to listen to at a time. The first piece is short, so that the first lines come soon.
+FIRST, PIECE = 60, 600
 
 
 def _model(model: str) -> str:
@@ -132,13 +136,15 @@ def _snap(words: Iterable[Word], sound: Any) -> list[Word]:
     return out
 
 
-def _readable(cues: list[srt.Cue], seconds: float = 0.8, blink: float = 0.5) -> list[srt.Cue]:
+def _readable(
+    cues: list[srt.Cue], until: float = float("inf"), seconds: float = 0.8, blink: float = 0.5
+) -> list[srt.Cue]:
     """Keep a short word such as "Wait," on screen until it can be read, or until the next line.
 
     An empty screen for less than half a second looks like a flicker, so then the line stays until the next one.
     """
     out = []
-    for c, after in zip(cues, [c.start for c in cues[1:]] + [float("inf")], strict=False):
+    for c, after in zip(cues, [c.start for c in cues[1:]] + [until], strict=False):
         end = max(c.end, round(min(c.start + seconds, after), 3))
         out.append(srt.Cue(c.start, after if 0 < after - end < blink else end, c.lines))
     return out
@@ -188,16 +194,42 @@ def _whisper_cpp(wav: Path, model: str, language: str, work: Path) -> list[srt.C
     return _tidy(srt.parse(out.read_text(encoding="utf-8-sig", errors="replace")), language)
 
 
-def _samples(wav: Path) -> Any:
-    """Read our own 16 kHz mono file. faster-whisper's reader breaks with some PyAV versions."""
+def _samples(sound: wave.Wave_read, seconds: float) -> Any:
+    """Read on in our own 16 kHz mono file. faster-whisper's reader breaks with some PyAV versions."""
     import numpy
 
-    with wave.open(str(wav), "rb") as f:
-        data = f.readframes(f.getnframes())
-    return numpy.frombuffer(data, dtype="<i2").astype("float32") / 32768
+    return numpy.frombuffer(sound.readframes(int(seconds * RATE)), dtype="<i2").astype("float32") / 32768
 
 
-def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], None]) -> list[srt.Cue]:
+def _piece(sound: wave.Wave_read, seconds: float) -> Any:
+    """The next piece of a long recording, cut at the quietest moment of its last quarter."""
+    import numpy
+
+    begin, samples = sound.tell(), _samples(sound, seconds)
+    if sound.tell() < sound.getnframes():
+        late = len(samples) * 3 // 4
+        level = numpy.convolve(_loudness(samples[late:]), numpy.ones(50), "valid")  # half a second
+        samples = samples[: late + (int(level.argmin()) + 25) * RATE // 100]
+        sound.setpos(begin + len(samples))
+    return samples
+
+
+def _language(loaded: Any, sound: wave.Wave_read) -> str:
+    """The spoken language. Music and silence would pass for some other one, so the filter leaves them out."""
+    if not loaded.model.is_multilingual:
+        return "en"
+    best = (0.0, "auto")
+    while best[0] < 0.5 and len(samples := _samples(sound, 300)):
+        check_cancelled()
+        name, sure, _ = loaded.detect_language(samples, vad_filter=True)
+        best = max(best, (sure, name))
+    sound.rewind()
+    return best[1]
+
+
+def _faster_whisper(
+    wav: Path, model: str, language: str, log: Callable[[str], None], start: float = 0.0, on_cues: OnCues | None = None
+) -> list[srt.Cue]:
     os.environ.setdefault("ORT_DISABLE_TELEMETRY", "1")  # onnxruntime would report to Microsoft
     try:
         import ctranslate2
@@ -226,61 +258,81 @@ def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], N
             "The first run downloads it from huggingface.co. If that site is blocked for you, "
             "set HF_ENDPOINT to a mirror and try again."
         ) from e
-    sound = _samples(wav)
-    if language == "auto" and loaded.model.is_multilingual:  # find it first, because the hint depends on it
-        # The filter leaves out music and silence, which would pass for some other language.
-        language = loaded.detect_language(sound, vad_filter=True)[0]
-    segments, about = loaded.transcribe(
-        sound,
-        language=None if language == "auto" else language.partition("-")[0],
-        word_timestamps=True,
-        vad_filter=True,
-        initial_prompt=HINTS.get(language),
-    )
+    with wave.open(str(wav), "rb") as sound:
+        return _listen(loaded, sound, language, log, start, on_cues)
 
-    def words() -> Iterable[Word]:
+
+def _listen(
+    loaded: Any, sound: wave.Wave_read, language: str, log: Callable[[str], None], start: float, on_cues: OnCues | None
+) -> list[srt.Cue]:
+    """Piece by piece, because the memory Whisper needs grows with the length of the sound."""
+    log("listening 0%")
+    if language == "auto":  # find it first, because the hint depends on it
+        language = _language(loaded, sound)
+    cues: list[srt.Cue] = []
+    before: list[int] = []  # what was said last, as Whisper's own tokens: without it a piece forgets punctuation
+    while len(samples := _piece(sound, PIECE if sound.tell() else FIRST)):
+        check_cancelled()
+        until, seconds, words = sound.tell() / RATE, len(samples) / RATE, []
+        segments, _ = loaded.transcribe(
+            samples,
+            language=None if language == "auto" else language.partition("-")[0],
+            word_timestamps=True,
+            vad_filter=True,
+            initial_prompt=before or HINTS.get(language),
+        )
         for segment in segments:  # each step of this loop is where the work happens
             check_cancelled()
-            log(f"listening {min(99, int(100 * segment.end / max(about.duration, 1)))}%")
-            yield from ((w.start, w.end, w.word) for w in segment.words or [])
-
-    return _tidy(group_words(_snap(words(), sound)), language)
+            done = (until - seconds + segment.end) * RATE / sound.getnframes()
+            log(f"listening {min(99, int(100 * done))}%")
+            words += [(w.start, w.end, w.word) for w in segment.words or []]
+            # A high temperature means that Whisper was lost. It forgets such text itself.
+            before = [] if segment.temperature > 0.5 else [*before, *segment.tokens][-223:]
+        at = start + until - seconds
+        lines = _readable(_tidy(group_words(_snap(words, samples)), language), seconds)
+        cues += [srt.Cue(round(at + c.start, 3), round(at + c.end, 3), c.lines) for c in lines]
+        if on_cues:
+            on_cues(list(cues), start + until)
+    return cues
 
 
 def transcribe(
-    video: Path, model: str = "", language: str = "auto", log: Callable[[str], None] = lambda _: None
+    video: Path,
+    model: str = "",
+    language: str = "auto",
+    log: Callable[[str], None] = lambda _: None,
+    start: float = 0.0,
+    end: float | None = None,
+    on_cues: OnCues | None = None,
 ) -> list[srt.Cue]:
-    """Return the speech in a video as subtitles, without music and noise marks.
+    """Return the speech in a video, or in the part from `start` to `end`, without music and noise marks.
 
     Mandarin ("zh", or found by "auto") comes in simplified characters; "zh-hant" gives traditional ones.
+    `on_cues` gets all finished lines so far, and the second up to which the video has been heard.
     """
     model, language = _model(model), language.lower()
     if not engine(model) and not _is_file(model):
         raise SplitclipError('Automatic subtitles need one more package: pip install "splitclip[speech]"')
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         wav = Path(tmp) / "audio.wav"
-        # The same track the render uses, with silence kept in front when the sound starts late.
-        line = "aresample=16000:async=1:first_pts=0"
+        part = ["-ss", f"{start:.3f}"] if start else []
+        if end is not None:
+            part += ["-t", f"{end - start:.3f}"]
         ffmpeg(
-            "-i",
-            video.resolve(),
-            "-map",
-            f"0:a:{probe(video).audio}",
-            "-af",
-            line,
-            "-ac",
-            "1",
-            "-c:a",
-            "pcm_s16le",
-            wav,
-        )
-        if _is_file(model):
-            log("listening with whisper.cpp")
-            cues = _whisper_cpp(wav, model, language, Path(tmp))
-        else:
+            *part, "-i", video.resolve(), "-map", f"0:a:{probe(video).audio}",
+            # The same track the render uses, with silence kept in front when the sound starts late.
+            "-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "1", "-c:a", "pcm_s16le", wav,
+        )  # fmt: skip
+        if not _is_file(model):
             log("listening with faster-whisper (the first run downloads a model)")
-            cues = _faster_whisper(wav, model or DEFAULT_MODEL, language, log)
-    return _readable(cues)
+            return _faster_whisper(wav, model or DEFAULT_MODEL, language, log, start, on_cues)
+        log("listening with whisper.cpp")
+        cues = _readable(_whisper_cpp(wav, model, language, Path(tmp)))
+        cues = [srt.Cue(round(start + c.start, 3), round(start + c.end, 3), c.lines) for c in cues]
+        if on_cues:
+            with wave.open(str(wav), "rb") as sound:
+                on_cues(cues, start + sound.getnframes() / RATE)
+        return cues
 
 
 # Traditional characters, each followed by the simplified one: the common characters of TSCharacters.txt from OpenCC

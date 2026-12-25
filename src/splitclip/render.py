@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from . import fonts, overlay, srt
 from .errors import Cancelled, SplitclipError
 from .formats import SIZES
-from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, require, run, upright
+from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, read_from, require, run, upright
 from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
@@ -184,7 +184,7 @@ def _render_shot(
     dur = f"{shot.duration:.4f}"
     # Start early, on the frame grid: in footage with uneven frames, the sound may not start where the picture does.
     pre = math.floor(min(shot.start, early[0]) * FPS) / FPS
-    inputs: list[str | Path] = ["-noaccurate_seek", "-ss", f"{shot.start - pre:.6f}", "-i", shot.src.resolve()]
+    inputs: list[str | Path] = read_from(shot.src, shot.start - pre)
     end, last_try = pre + shot.duration + 0.2, len(early) == 1 or shot.start <= early[0]
     found, check = "", []
     if not last_try:  # a second output of one tiny picture, which stops ffmpeg if there is none at the cut

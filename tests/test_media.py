@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 from splitclip import fonts, media, speech
+from splitclip.brief import box_changes
 from splitclip.errors import SplitclipError
 from splitclip.ingest import name_of, safe_id
 from splitclip.media import _probe_with_ffmpeg, ffmpeg, grab_frame, probe, write_sdr_lut
@@ -58,6 +59,18 @@ def test_a_slide_stays_until_the_next_one(tmp_path, gap, kind):
         for picture in (still, clip(video, at, at + 0.2, tmp_path / "out").cover):
             shown = pixel(picture)
             assert shown.index(max(shown)) == slide  # red, green, blue
+
+
+def test_the_first_seconds_of_a_recording_with_one_whole_picture(tmp_path):
+    """Its sound starts a little before 0, so there is nothing before the place where a clip begins."""
+    video = tmp_path / "screen.mkv"
+    ffmpeg("-f", "lavfi", "-i", "color=red:s=320x180:r=10:d=42,select='lt(t,0.35)'", "-f", "lavfi", "-i", "sine=d=42",
+           "-fps_mode", "vfr", "-c:v", "libx264", "-c:a", "aac", video)  # fmt: skip
+    for start in (0, 0.01, 0.4, 7.51):
+        assert pixel(clip(video, start, start + 0.4, tmp_path / "out").cover)[0] > 150
+        shots = [{"start": start, "end": start + 0.4}]
+        shot = parse_spec({"id": "c", "src": str(video), "layout": "fit", "shots": shots}).shots[0]
+        assert box_changes(shot, probe(video)) == []
 
 
 def test_a_still_from_a_recording_that_is_hard_to_enter(tmp_path):

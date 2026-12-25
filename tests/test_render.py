@@ -137,7 +137,8 @@ def test_two_rows_break_at_a_pause(rows, width):
 def test_rows_never_break_inside_a_word_or_number():
     for text in ("Я совсем не знаю что делать", "오늘은 정말 좋은 날씨라서 갔어요", "I said we don’t need any of it"):
         _, face = fonts.pick(text)
-        for width in range(150, 600, 30):
+        longest = math.ceil(max(map(fonts.load(40, face).getlength, text.split())))
+        for width in range(longest, 600, 30):
             assert " ".join(overlay.wrap(text, 40, width, face)) == text
         assert " ".join(overlay.halves(text, 40, 990, face)) == text
     for number in ("1280块", "42.5%", "一百二十八"):

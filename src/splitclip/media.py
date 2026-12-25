@@ -290,12 +290,22 @@ def upright(info: MediaInfo, work: Path) -> list[str]:
     return [*steps, "setsar=1"]
 
 
+def read_from(video: Path, at: float) -> list[str | Path]:
+    """Input for ffmpeg in which `at` is second 0, for the filters of `on_screen`.
+
+    Close to the start it reads the file from its beginning and only moves the times: versions before 9 hand over
+    nothing at all when they look for a place before the first picture, as they do for `-ss 0` in some .mkv files.
+    """
+    where = ["-itsoffset", f"{-at:.6f}"] if at < 0.5 else ["-noaccurate_seek", "-ss", f"{at:.6f}"]
+    return [*where, "-i", video.resolve()]
+
+
 def on_screen(start: float, end: float, last_try: bool = True) -> str:
-    """Filters that show from `start` on, at every 1/30 s, what a player shows. The input needs `-noaccurate_seek`.
+    """Filters that show from `start` on, at every 1/30 s, what a player shows. The input comes from `read_from`.
 
     Some recordings store a picture only when it changes, minutes after the one before. When ffmpeg enters a video,
-    it reads from the last whole picture before that point and throws away what comes before it. With the option it
-    hands that over too, with times below 0, so here a picture stays until the next, or for ever if there is none.
+    it reads from the last whole picture before that point and throws away what comes before it. `read_from` asks for
+    that too, with times below 0, so here a picture stays until the next, or for ever if there is none.
 
     In a few files ffmpeg enters too late and has only what comes after `start`. Then there is no picture at all, so
     that the caller can go back further, but in the `last_try` the first one is shown early.
@@ -316,8 +326,7 @@ def grab_frame(video: Path, at: float, out: Path, quality: int = 2, info: MediaI
             chain = f"{on_screen(back, back + 0.5, back == tries[-1])},{look}"
             try:
                 ffmpeg(
-                    "-noaccurate_seek", "-ss", f"{at - back:.3f}", "-i", video.resolve(),
-                    "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
+                    *read_from(video, at - back), "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
                     "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(), cwd=Path(tmp),
                 )  # fmt: skip
             except Cancelled:

@@ -42,7 +42,6 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 **When something goes wrong**
 
-- Two tabs with the same project can't overwrite each other's work while one of them listens.
 - Starting splitclip a second time opens the editor that is already running. Two copies on one project no longer damage each other's videos.
 - When the program has stopped, the page says that changes are not saved any more, and shows the command that starts it again.
 - A full disk, too little memory, a damaged video and a link that can't be downloaded are explained in plain words, with what to do next.

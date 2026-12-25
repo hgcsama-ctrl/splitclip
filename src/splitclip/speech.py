@@ -22,6 +22,7 @@ from .errors import SplitclipError
 from .media import check_cancelled, ffmpeg, probe, require, run
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
+DEVICE_ENV = "SPLITCLIP_WHISPER_DEVICE"  # "cuda" for an NVIDIA card with the CUDA libraries installed
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
 DEFAULT_MODEL = "small"
 CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
@@ -132,7 +133,9 @@ def _faster_whisper(wav: Path, model: str, language: str, log: Callable[[str], N
 
     ctranslate2.set_log_level(logging.ERROR)  # it suggests other devices on every run
     try:
-        loaded = WhisperModel(model, device="auto", compute_type="auto")
+        # Not "auto": with an NVIDIA card but without NVIDIA's CUDA libraries, that stops the whole program.
+        device = os.environ.get(DEVICE_ENV) or "cpu"
+        loaded = WhisperModel(model, device=device, compute_type="auto")
     except Exception as e:
         raise SplitclipError(
             f"Could not load the speech model {model!r}: {e}\n"

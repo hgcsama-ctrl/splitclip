@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import re
@@ -43,6 +44,13 @@ def find_ffmpeg() -> str | None:
 def find_tool(name: str) -> str | None:
     """Look on PATH, then beside this Python, where pip puts yt-dlp."""
     return shutil.which(name) or shutil.which(name, path=str(Path(sys.executable).parent))
+
+
+def downloader() -> list[str]:
+    """The command that runs yt-dlp, or an empty list. The Windows app has the package but no yt-dlp.exe."""
+    if path := find_tool("yt-dlp"):
+        return [path]
+    return [sys.executable, "-m", "yt_dlp"] if importlib.util.find_spec("yt_dlp") else []
 
 
 def require(tool: str) -> str:
@@ -88,7 +96,8 @@ def run(cmd: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[
     proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
     if proc.returncode != 0:
         tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
-        raise SplitclipError(f"{Path(cmd[0]).name} failed with exit code {proc.returncode}:\n{tail}")
+        name = cmd[2] if cmd[1] == "-m" else Path(cmd[0]).name
+        raise SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
     return proc
 
 

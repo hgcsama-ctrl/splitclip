@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import speech, srt
 from .errors import SplitclipError
-from .media import probe, require, run
+from .media import downloader, probe, require, run
 from .render import contact_sheet
 from .spec import DEFAULT_MAX_DURATION
 
@@ -59,9 +59,12 @@ def origin(source: str) -> str:
 
 def download(url: str, dest: Path) -> None:
     fmt = "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b"
+    command = downloader()
+    if not command:
+        raise SplitclipError('To open links, install one more package: pip install "splitclip[download]"')
     run(
         [
-            require("yt-dlp"),
+            *command,
             "--ffmpeg-location",
             require("ffmpeg"),
             "--no-playlist",

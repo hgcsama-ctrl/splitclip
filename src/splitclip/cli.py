@@ -110,7 +110,9 @@ def _ui(args: argparse.Namespace) -> int:
         text = (
             f"splitclip is open at {url}\n"
             "If no page appeared, copy that address into your browser.\n"
-            "Keep this window open while you edit. Press Ctrl+C to stop."
+            "Keep this window open while you edit. Press Ctrl+C to stop.\n\n"
+            "编辑器已经在浏览器里打开。没看到的话，把上面 http 开头的整串地址复制到浏览器。\n"
+            "剪片的时候别关这个窗口，用完再关。"
         )
         print(json.dumps({"url": url}) if args.json else text, flush=True)
 

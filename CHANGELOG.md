@@ -9,6 +9,8 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 - **Go on in CapCut, Jianying or Premiere.** The last step can also make the clip without subtitles in the picture, plus one `.srt` file for each language. On the command line, that is `splitclip render --clean`.
 - The start page leads to the newest version and says how to update.
 - When the speech engine or ffmpeg can't start, the message gives the real reason. Before, it always blamed the download.
+- No usage reports to Microsoft: onnxruntime, a part of the speech engine, sends them unless it is told not to. splitclip now tells it.
+- A speech model that is already on your computer is used without asking the network first.
 - With an NVIDIA card but without NVIDIA's CUDA libraries, automatic subtitles no longer stop the program. Set `SPLITCLIP_WHISPER_DEVICE` to `cuda` to use the card.
 - Links work when yt-dlp is installed as a Python package without its own program.
 - `splitclip skill --install` ends with two sentences you can say to your agent.

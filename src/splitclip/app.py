@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import webbrowser
 from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +40,21 @@ from .spec import DEFAULT_MAX_DURATION, Spec, load_spec, parse_spec
 
 HOME_ENV = "SPLITCLIP_HOME"
 KEY_HEADER = "X-Splitclip-Key"
+MEDIA = r"mp4|m4v|mov|mkv|webm|flv|avi|wmv|mpe?g|m2?ts|mts|3gp|vob|mp3|m4a|wav|srt|ass|vtt"
+PRIVATE = (  # what can be in an error message: see Studio.scrub
+    (r"(split it up: |drawn correctly: |can draw ).*", r"\1[words]"),
+    (r"(Video not found: |No video stream in |the length of |No project called ).*", r"\1[video]"),
+    (r"(找不到视频：|已经损坏：).*", r"\1[video]"),
+    (r"「[^」\n]*」|“[^”\n]*”", "[words]"),  # the page puts these around subtitles
+    (r"(https?://)(?:[^/\s]*@)?([^/\s]+)\S*", r"\1\2/…"),
+    # yt-dlp starts with the name of the video, if it knows one
+    (r"((?:ERROR|WARNING): \[[^]\n]+\] )(?!(?:Unable|Unsupported|Failed|No|This|Got|HTTP) )[^\n:]+(?=:)", r"\1[video]"),
+    (r"\?[^\s?]\S*", "?…"),
+    (r"(\[projects\][\\/]+)[^\\/\s:]+", r"\1…"),  # a project is called after its video
+    (rf"(?i)(?:\b[a-z]:)?[\\/](?!…)[^\n\"]*\.({MEDIA})\b", r"[file].\1"),
+    (rf"(?i)[^\s\\/:\"'\[\]]+\.({MEDIA})\b", r"[file].\1"),
+    (r"(?i)((?:[a-z]:)?[\\/]+(?:users|home)[\\/]+)[^\\/\s]+", r"\1…"),
+)
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "formats", "swap", "single", "size",
     "picked", "numbered", "language",
@@ -154,7 +170,7 @@ class Studio:
         self.trouble = (0.0, "")  # when something last went wrong, and what: for `report`
 
     def note(self, trouble: str) -> None:
-        self.trouble = (time.monotonic(), trouble)
+        self.trouble = (time.monotonic(), self.scrub("\n".join(trouble.strip().splitlines()[-14:])))
 
     def folder(self, pid: str) -> Path:
         if safe_id(pid) != pid or not (self.root / pid / "project.json").is_file():
@@ -359,7 +375,6 @@ class Studio:
         if spec.cover_at is None and (cover := _first_words(spec)) is not None:
             data["cover_at"] = cover
             spec = parse_spec(data, folder)
-        (folder / "spec.json").write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
         def work(log: Callable[[str], None]) -> list[dict[str, Any]]:
             # Finished files change places with the old ones all at once, so that a stopped job leaves no mixture.
@@ -371,6 +386,8 @@ class Studio:
                 shutil.rmtree(out / "clean", ignore_errors=True)  # it belongs to the clip that is replaced now
                 for file in new.iterdir():
                     file.replace(out / file.name)
+                text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"  # `clean` makes this same clip again
+                (folder / "spec.json").write_text(text, encoding="utf-8")
             finally:
                 shutil.rmtree(new, ignore_errors=True)
             changes = {"outputs": outputs, "made": _content(project), "takes": project.get("takes", 0) + 1}
@@ -420,15 +437,14 @@ class Studio:
 
         self.start(pid, "clean", work)
 
-    def report(self, pid: str = "") -> str:
+    def report(self, pid: str = "", seen: Iterable[str] = ()) -> str:
         """What a helper needs to know, as text the user reads first. No names, words, paths or links."""
         lines = [f"splitclip {__version__}{' (Windows app)' if os.environ.get(APP_ENV) else ''}", platform.platform()]
         lines.append(f"Python {platform.python_version()}, {platform.machine()}, {os.cpu_count()} cores")
         tools = [f"{name} {'ok' if ok else 'MISSING'}" for name, _, ok, _ in doctor()]
         free = shutil.disk_usage(self.root if self.root.exists() else Path.home()).free / 1e9
         lines.append(f"{', '.join(tools)}, model {'ok' if speech.ready() else 'not here yet'}, {free:.0f} GB free")
-        hidden = [(str(self.root), "[projects]"), (str(Path.home()), "~")]
-        if pid:
+        with contextlib.suppress(SplitclipError, OSError, ValueError):  # it can be the project that is broken
             p = self.load(pid)
             size = Path(p["video"]).stat().st_size / 1e6 if Path(p["video"]).is_file() else 0
             lines.append(
@@ -436,25 +452,35 @@ class Studio:
                 f"sound {'yes' if p['has_audio'] else 'no'}, {len(p['cues'])} lines, {len(p['segments'])} parts, "
                 f"{p['layout']}, {' '.join(p['formats'])}"
             )
-            hidden = [(p["video"], "[video]"), (Path(p["video"]).name, "[video]"), (p["name"], "[video]")] + hidden
-            hidden += [(pid, "[project]")]
+        lines += ["On screen: " + self.scrub(text) for text in seen]
         at, trouble = self.trouble
-        trouble = "\n".join(trouble.strip().splitlines()[-14:])
-        for name, stand_in in hidden:
-            for spelling in {name, name.replace("\\", "\\\\"), name.replace("\\", "/")}:
-                if len(spelling) > 2:
-                    trouble = trouble.replace(spelling, stand_in)
-        trouble = re.sub(r"(split it up: ).*", r"\1[words]", trouble)
-        trouble = re.sub(r"(\[projects\][\\/]+)[^\\/\s:]+", r"\1…", trouble)  # a project is called after its video
-        trouble = re.sub(
-            r"(?i)(?:\b[a-z]:)?[\\/][^\n\"':]*\.(mp4|m4v|mov|mkv|webm|flv|avi|ts|srt)\b", r"[file].\1", trouble
-        )
-        trouble = re.sub(r"(https?://)(?:[^/\s]*@)?([^/\s]+)\S*", r"\1\2/…", trouble)
-        trouble = re.sub(r"(ERROR: \[[^]\n]+\] )[^\n:]+(?=:)", r"\1[video]", trouble)  # how yt-dlp names a video
-        trouble = re.sub(r"\?[^\s?]\S*", "?…", trouble)
-        trouble = re.sub(r"(?i)((?:[a-z]:)?[\\/]+users[\\/]+)[^\\/\s]+", r"\1…", trouble)
-        ago = f"Last error, {(time.monotonic() - at) / 60:.0f} minutes ago:"
-        return "\n".join(lines + (["", ago, trouble] if trouble else []))
+        if trouble:
+            lines += ["", f"Last error, {(time.monotonic() - at) / 60:.0f} minutes ago:", self.scrub(trouble)]
+        return "\n".join(lines)
+
+    def scrub(self, text: str) -> str:
+        """Take out what people may not want to show: this text is meant for a public page."""
+        code = Path(__file__).resolve().parents[1]
+        hidden = {str(self.root): "[projects]", str(code): "[app]", sys.prefix: "[python]", str(Path.home()): "~"}
+        ids = []
+        for file in self.root.glob("*/project.json"):
+            ids.append(file.parent.name)
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                p = json.loads(file.read_text(encoding="utf-8"))
+                video, name = str(p.get("video", "")), str(p.get("name", ""))
+                hidden |= dict.fromkeys((video, Path(video).name, name), "[video]")
+        text = unicodedata.normalize("NFC", text)
+        for name in sorted(hidden, key=len, reverse=True):
+            plain = unicodedata.normalize("NFC", name)
+            for spelling in {plain, plain.replace("\\", "\\\\"), plain.replace("\\", "/")}:
+                if len(spelling) > 3:
+                    text = text.replace(spelling, hidden[name])
+        for pid in sorted(ids, key=len, reverse=True):
+            if not re.fullmatch(r"clip(-\d+)?", pid):  # what a name without Latin letters becomes
+                text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(pid)}(?![A-Za-z0-9])", "[project]", text)
+        for pattern, stand_in in PRIVATE:
+            text = re.sub(pattern, stand_in, text)
+        return text
 
     def cover(self, pid: str, at: float) -> None:
         """Use another moment of the finished clip as its cover, in every shape."""
@@ -494,6 +520,12 @@ class Studio:
             os.startfile(folder)
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
+
+
+def _action(path: str) -> str:
+    """What a request was about, without the project it names."""
+    parts = path.strip("/").split("/")
+    return parts[0] if parts[0] != "api" else parts[-1] if len(parts) in (2, 4) else parts[1]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -559,15 +591,15 @@ class Handler(BaseHTTPRequestHandler):
         except Conflict as e:
             self._fail(409, str(e))
         except SplitclipError as e:
-            self.server.studio.note(f"{url.path.rsplit('/', 1)[-1]}: {e}")
+            self.server.studio.note(f"{_action(url.path)}: {e}")
             self._fail(400, str(e))
         except (ValueError, KeyError, TypeError) as e:
-            self.server.studio.note(f"{url.path.rsplit('/', 1)[-1]}: {traceback.format_exc()}")
+            self.server.studio.note(f"{_action(url.path)}: {traceback.format_exc()}")
             self._fail(400, f"Bad request: {e}")
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             self.close_connection = True  # the browser seeks by dropping connections
         except OSError as e:
-            self.server.studio.note(f"{url.path.rsplit('/', 1)[-1]}: {traceback.format_exc()}")
+            self.server.studio.note(f"{_action(url.path)}: {traceback.format_exc()}")
             self._fail(500, f"{e.strerror or e}: {e.filename or ''}".rstrip(": "))
 
     def do_GET(self) -> None:
@@ -604,8 +636,6 @@ class Handler(BaseHTTPRequestHandler):
                     "free": shutil.disk_usage(studio.root if studio.root.exists() else Path.home()).free,
                 }
             )  # fmt: skip
-        elif path == "/api/report":
-            self._json({"text": studio.report(query.get("project", ""))})
         elif path == "/api/ping":
             self._json({"ok": True})
         elif parts[:2] == ["api", "project"] and len(parts) == 3:
@@ -634,6 +664,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(studio.open_demo())
             else:
                 self._json(studio.open_path(str(data["path"])))
+        elif path == "/api/report":
+            seen = data.get("seen")
+            seen = [str(text)[:2000] for text in seen[:5]] if isinstance(seen, list) else []
+            self._json({"text": studio.report(str(data.get("project") or ""), seen)})
         elif parts[:2] == ["api", "job"] and len(parts) == 4 and parts[3] == "cancel":
             if stop := studio.stops.get(parts[2]):
                 stop.set()

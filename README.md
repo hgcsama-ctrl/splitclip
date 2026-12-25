@@ -18,7 +18,7 @@ Four steps: pick the part, fix the subtitles, choose the look, make the video. Y
 
 1. Download **[splitclip-windows.zip](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**. Python, ffmpeg and the speech model are in it, so there is nothing else to install.
 2. Right-click the file and choose **Extract All**.
-3. Open the new folder and double-click the `.bat` file.
+3. Open the new folder and double-click **双击打开 splitclip**, which means "double-click to open splitclip".
 
 The editor opens in your browser. Keep the black window open while you work. To remove splitclip, delete the folder.
 
@@ -57,7 +57,7 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 | `uvx` is not found | Open a new terminal window. The old one doesn't know about uv yet. |
 | No page opens | Copy the address after "splitclip is open at" from the terminal, or the black window, into your browser. |
 | The speech model doesn't download | If huggingface.co is blocked for you, set a mirror you trust in the same terminal, then start splitclip again. macOS and Linux: `export HF_ENDPOINT=https://mirror.example`. PowerShell: `$env:HF_ENDPOINT = "https://mirror.example"`. |
-| Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. |
+| Subtitles are full of mistakes | In step 2, open "More", choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
 | Anything else | Press "Stuck?" at the top of the editor and send the text to the author. If the editor doesn't open, [tell us here](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml). |
 

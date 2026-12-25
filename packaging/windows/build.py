@@ -11,7 +11,6 @@ from __future__ import annotations
 import compileall
 import hashlib
 import py_compile
-import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +37,9 @@ SOURCES = {
     "ffmpeg.tar.gz": "https://github.com/FFmpeg/FFmpeg/archive/946fcce07b6dcd0331c8cc609192aeff5e1924f8.tar.gz",
     "x264.tar.gz": "https://code.videolan.org/videolan/x264/-/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee/x264.tar.gz",
     "x265.tar.gz": "https://github.com/Multicorewareinc/x265/archive/116b87573ed0cec20b75ccacd5641bf06f6e57bd.tar.gz",
+    "xvidcore.tar.gz": "https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.gz",
+    "vid.stab.tar.gz": "https://github.com/georgmartius/vid.stab/archive/e2445c4081658318223762a696eb1c645c2d7168.tar.gz",
+    "rubberband.tar.gz": "https://github.com/breakfastquay/rubberband/archive/refs/tags/v4.0.0.tar.gz",
 }
 # Not used, and either large, under another licence or with names that are too long for some Windows folders.
 UNUSED = (
@@ -79,7 +81,7 @@ def build(wheel: Path, cache: Path, out: Path) -> None:
     if sys.version_info[:2] != (3, 13):
         raise SystemExit("Run this with Python 3.13, so the compiled files fit the Python inside the zip.")
     with tempfile.TemporaryDirectory(prefix="splitclip-windows-") as tmp:
-        root = Path(tmp) / "splitclip"
+        root = Path(tmp) / "splitclip-app"  # not "splitclip": the projects have a folder with that name
         app = root / "app"
         python, lib = app / "python", app / "lib"
 
@@ -115,8 +117,7 @@ def build(wheel: Path, cache: Path, out: Path) -> None:
         (app / "packages.txt").write_text(packages, encoding="utf-8")
         notice = (HERE / "NOTICE.txt").read_text(encoding="utf-8")
         [program] = (lib / "imageio_ffmpeg" / "binaries").glob("ffmpeg-win*.exe")
-        commits = [re.search(r"[0-9a-f]{40}", url)[0] for url in SOURCES.values()]
-        if not all(part in notice for part in (program.name, sha256_of(program), *commits)):
+        if not all(part in notice for part in (program.name, sha256_of(program), *SOURCES.values())):
             raise SystemExit(
                 "NOTICE.txt describes another ffmpeg. Update it, and SOURCES above, before you publish this."
             )

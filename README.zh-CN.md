@@ -18,7 +18,7 @@
 
 1. 下载 **[splitclip-windows.zip](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**。Python、ffmpeg 和语音模型都在里面，不用另外装东西。
 2. 右键压缩包，点「全部解压缩」。
-3. 打开解压出来的文件夹，双击「双击打开 splitclip.bat」。
+3. 打开解压出来的文件夹，双击「双击打开 splitclip」。
 
 浏览器会自动打开编辑器。旁边的黑色窗口用的时候别关。以后不想要了，删掉文件夹就行。
 
@@ -57,7 +57,7 @@
 | 提示找不到 `uvx` | 新开一个终端窗口，旧窗口还不认识刚装好的 uv。 |
 | 浏览器没有打开 | 把终端（黑色窗口）里 splitclip is open at 后面的地址复制到浏览器。 |
 | 语音模型下载失败 | 多半是打不开 huggingface.co。在同一个终端里设置镜像，再重新启动 splitclip。macOS、Linux：`export HF_ENDPOINT=https://hf-mirror.com`；PowerShell：`$env:HF_ENDPOINT = "https://hf-mirror.com"`。这是第三方镜像，也可以换成你信任的其他地址。 |
-| 字幕错得很多 | 在第 2 步「改字幕」里点「更多」，把「自动识别」改成具体的语言，再点「重新听写」。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。 |
+| 字幕错得很多 | 在第 2 步「改字幕」里点「更多」，把「自动识别」改成具体的语言，再点「重新听写」。也可以换大一点的模型：启动前把 `SPLITCLIP_WHISPER_MODEL` 设成 `medium`。Windows 版这样设：按 Win+R，运行 `setx SPLITCLIP_WHISPER_MODEL medium`，再重新打开 splitclip。它会下载约 1.5 GB，只下一次，要能打开 huggingface.co。 |
 | 提示 No Chinese-capable font found | 安装 Noto Sans CJK，或者把 `SPLITCLIP_FONT` 设成一个字体文件。 |
 | 其他问题 | 点编辑器右上角的「卡住了？」，把里面的文字发给作者。编辑器打不开，就[直接说一声](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml)，中文就行。 |
 

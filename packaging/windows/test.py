@@ -46,7 +46,7 @@ def main(archive: Path) -> None:
     work = Path(tempfile.mkdtemp(prefix="splitclip-")) / "我的 下载"
     with zipfile.ZipFile(archive) as z:
         z.extractall(work)
-    folder = work / "splitclip"
+    folder = work / "splitclip-app"
     [start] = folder.glob("*.bat")
     system = os.environ["SYSTEMROOT"]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("PYTHON", "PIP", "HF_"))} | {

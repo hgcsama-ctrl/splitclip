@@ -1,7 +1,8 @@
 @echo off
 rem Starts the editor with the Python in the app folder. Nothing is installed.
 title splitclip
-cd /d "%~dp0"
+rem Not cd: it cannot open a folder on the network.
+pushd "%~dp0"
 if not exist "app\python\python.exe" goto zipped
 set "SPLITCLIP_APP=1"
 rem The model in this package needs no network. Somebody who chose another one gets that.
@@ -11,8 +12,11 @@ set "HF_HUB_OFFLINE=1"
 
 :start
 "app\python\python.exe" -m splitclip %*
-if errorlevel 1 if "%~1"=="" pause
-exit /b %errorlevel%
+set "code=%errorlevel%"
+rem Keep the window open after a problem, so that the message can be read.
+if not "%code%"=="0" if "%~1"=="" pause
+popd
+exit /b %code%
 
 :zipped
 rem Double-clicked inside the zip: Windows copied only this file out. The message is Chinese and English.

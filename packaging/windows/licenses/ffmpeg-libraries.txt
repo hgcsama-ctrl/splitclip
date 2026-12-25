@@ -1,0 +1,42 @@
+Libraries inside the ffmpeg in this package, as its maker lists them. A "g" before the last
+part of a version marks the commit it was built from. Each has its own licence, at the address given.
+
+AMF v1.5.2-2-gc35f613                         https://github.com/GPUOpen-LibrariesAndSDKs/AMF
+aom v3.15.0-25-g023743a7d7                    https://aomedia.googlesource.com/aom
+AviSynthPlus v3.7.5-383-g5c82777b (headers)   https://github.com/AviSynth/AviSynthPlus
+cairo 1.18.5                                  https://gitlab.freedesktop.org/cairo/cairo
+ffnvcodec n13.1.15.0-1-geddcea9 (headers)     https://github.com/FFmpeg/nv-codec-headers
+freetype VER-2-14-3                           https://gitlab.freedesktop.org/freetype/freetype
+fribidi v1.0.16-19-gc928e4c                   https://github.com/fribidi/fribidi
+gsm 1.0.24                                    https://www.quut.com/gsm/
+harfbuzz 14.4.0-108-g64e2b532                 https://github.com/harfbuzz/harfbuzz
+lame 3.100                                    https://lame.sourceforge.io
+libass 0.17.5-8-gb2fe9d8                      https://github.com/libass/libass
+libgme 0.6.6                                  https://github.com/libgme/game-music-emu
+opencore-amr 0.1.6                            https://sourceforge.net/projects/opencore-amr/
+libssh 0.12.2                                 https://git.libssh.org/projects/libssh.git
+libtheora v1.2.0                              https://github.com/xiph/theora
+libwebp v1.6.0-249-g1f34635                   https://chromium.googlesource.com/webm/libwebp
+openal-soft 1.25.2-48-g7532541                https://github.com/kcat/openal-soft
+openjpeg 2.5.4                                https://github.com/uclouvain/openjpeg
+libopenmpt 0.6.30-3-g6c0a06bc                 https://github.com/OpenMPT/openmpt
+opus v1.6.1-68-g503d81b1                      https://github.com/xiph/opus
+rubberband v4.0.0                             https://github.com/breakfastquay/rubberband
+SDL 2.32.0-234-gb90ac9502                     https://github.com/libsdl-org/SDL
+speex 1.2.1-51-g0589522                       https://github.com/xiph/speex
+srt v1.5.7-7-gcae8f62                         https://github.com/Haivision/srt
+libva 2.25.0                                  https://github.com/intel/libva
+vid.stab v1.1.2-214-ge2445c4                  https://github.com/georgmartius/vid.stab
+vmaf v3.2.0-13-gf85a8536                      https://github.com/Netflix/vmaf
+vo-amrwbenc 0.1.3                             https://sourceforge.net/projects/opencore-amr/
+vorbis v1.3.7-37-g1b75110b                    https://github.com/xiph/vorbis
+libvpl 2.17                                   https://github.com/intel/libvpl
+libvpx v1.17.0-57-gd2413e2ca                  https://chromium.googlesource.com/webm/libvpx
+x264 v0.165.3223                              https://code.videolan.org/videolan/x264
+x265 4.3-45-g116b875                          https://github.com/Multicorewareinc/x265
+xvid v1.3.7                                   https://www.xvid.com
+zeromq 4.3.5                                  https://github.com/zeromq/libzmq
+zimg release-3.0.6-253-g67e0603               https://github.com/sekrit-twc/zimg
+
+Other parts named by "ffmpeg -version": bzip2, fontconfig, GMP, GnuTLS, libiconv, libxml2, liblzma, zlib. If you need
+the source of one of them and can't find it, ask at https://github.com/hgcsama-ctrl/splitclip/issues

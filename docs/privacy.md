@@ -1,6 +1,6 @@
 # Privacy
 
-splitclip runs on your computer. It has no account, no server of its own, no analytics and no ads. It never sends your videos, transcripts or usage to its maintainer.
+splitclip runs on your computer. It has no account, no server of its own, no analytics and no ads. It never sends your videos, transcripts or usage to its maintainer. The speech engine it uses, onnxruntime, would report usage to Microsoft; splitclip turns that off.
 
 **What it keeps.** The transcript, preview pictures, settings and finished clips, in the folder you work in, until you delete them. The speech model stays in your user cache folder.
 

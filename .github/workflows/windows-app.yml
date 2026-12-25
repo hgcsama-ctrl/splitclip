@@ -78,7 +78,7 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
   publish:
-    if: github.event_name == 'release'
+    if: ${{ !cancelled() && github.event_name == 'release' && needs.test.result == 'success' }}
     needs: [keep, test]
     runs-on: ubuntu-latest
     permissions:
@@ -87,7 +87,13 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: windows-app
-      - run: gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip --clobber
+      # Replacing a file deletes the old one first, so don't leave it at one attempt.
+      - run: |
+          for wait in 10 30 60 0; do
+            gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip --clobber && exit 0
+            sleep $wait
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

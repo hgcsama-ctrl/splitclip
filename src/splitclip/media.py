@@ -38,10 +38,12 @@ def find_ffmpeg() -> str | None:
         return path
     try:
         import imageio_ffmpeg
-
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except (ImportError, RuntimeError):
+    except ImportError:
         return None
+    try:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except RuntimeError:  # there is none, or it does not start: then whoever runs it learns the reason
+        return next(map(str, Path(imageio_ffmpeg.__file__).parent.glob("binaries/ffmpeg-*")), None)
 
 
 def find_tool(name: str) -> str | None:
@@ -103,7 +105,7 @@ def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subproce
     proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
     if check and proc.returncode != 0:
         tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
-        name = cmd[2] if cmd[1] == "-m" else Path(cmd[0]).name
+        name = cmd[2] if cmd[0] == sys.executable else Path(cmd[0]).name
         raise SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
     return proc
 

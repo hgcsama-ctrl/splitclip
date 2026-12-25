@@ -128,6 +128,16 @@ def test_every_step_uses_the_first_audio_track(tmp_path, monkeypatch):
     assert heard["peak"] > 1000  # the second track is silent
 
 
+@pytest.mark.parametrize("reader", [probe, _probe_with_ffmpeg])
+def test_a_damaged_file_and_one_without_a_picture_are_told_apart(tmp_path, reader):
+    (tmp_path / "bad.mp4").write_bytes(b"only words" * 100)
+    with pytest.raises(SplitclipError, match=r"^ff\w+ failed with exit code \d+:\n[\s\S]*Invalid data"):
+        reader(tmp_path / "bad.mp4")
+    ffmpeg("-f", "lavfi", "-i", "sine=300:d=1", tmp_path / "sound.wav")
+    with pytest.raises(SplitclipError, match="^No video stream in "):
+        reader(tmp_path / "sound.wav")
+
+
 def test_only_the_chosen_part_is_heard(tmp_path, monkeypatch):
     video, heard = tmp_path / "beep.mkv", []
     # The sound starts one second after the picture, with a tone from second 4 to 5.

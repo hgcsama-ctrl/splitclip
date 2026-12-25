@@ -221,3 +221,20 @@ def test_a_failed_download_and_a_chip_that_cannot_be_used(hub, monkeypatch, tmp_
     monkeypatch.setenv(speech.DEVICE_ENV, "mps")
     assert speech._faster_whisper(tmp_path / "a.wav", str(tmp_path), "auto", said.append) == "heard"
     assert tried == ["mps", "cpu"] and said[-1] == "cannot listen on mps, so the processor does it: no mps"
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [(MemoryError(), "not enough free memory"), (RuntimeError("MPS backend out of memory"), "not enough free memory"),
+     (ValueError("'xx' is not a valid language code"), "stopped because of an error: 'xx' is not")],
+)  # fmt: skip
+def test_trouble_comes_with_advice(monkeypatch, tmp_path, error, said):
+    def fail(*_):
+        raise error
+
+    monkeypatch.setattr(speech, "engine", lambda model="": "fake")
+    monkeypatch.setattr(speech, "probe", lambda video: SimpleNamespace(audio=0))
+    monkeypatch.setattr(speech, "ffmpeg", lambda *_: None)
+    monkeypatch.setattr(speech, "_faster_whisper", fail)
+    with pytest.raises(SplitclipError, match=said):
+        speech.transcribe(tmp_path / "v.mp4")

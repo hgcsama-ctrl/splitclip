@@ -24,7 +24,7 @@ from .errors import Cancelled, SplitclipError, not_started
 from .media import check_cancelled, ffmpeg, probe, require, run
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
-DEVICE_ENV = "SPLITCLIP_WHISPER_DEVICE"  # "cuda" for an NVIDIA card with the CUDA libraries installed
+DEVICE_ENV = "SPLITCLIP_WHISPER_DEVICE"  # "mps" for Apple chips, "cuda" for an NVIDIA card with the CUDA libraries
 MODEL_URL = "https://huggingface.co/ggerganov/whisper.cpp/tree/main"
 DEFAULT_MODEL = "small"
 TURBO = "mobiuslabsgmbh/faster-whisper-large-v3-turbo"
@@ -183,7 +183,8 @@ def _snap(words: Iterable[Word], sound: Any) -> list[Word]:
     """Whisper lets a word after a pause begin before the pause or in it. Move it to where the voice begins."""
     import numpy
 
-    level, out = _loudness(sound), []
+    words, out = list(words), []
+    level = _loudness(sound) if words else []
     for start, end, text in words:
         first = int(start * 100)
         part = level[first : int(min(end, start + 1.5) * 100)]
@@ -361,7 +362,7 @@ def _faster_whisper(
                 raise
             _download(model, log, endpoint)  # some of its files are missing
             loaded = _open(model, log)
-    except Cancelled:
+    except (Cancelled, MemoryError):
         raise
     except Exception as e:
         if os.path.isdir(model):
@@ -409,6 +410,13 @@ def _listen(
     return cues
 
 
+def _explained(error: Exception) -> SplitclipError:
+    if isinstance(error, MemoryError) or re.search("out of memory|bad_alloc", str(error), re.IGNORECASE):
+        advice = "Close other programs and try again, or listen to a shorter part of the video."
+        return SplitclipError(f"There is not enough free memory to listen to this video.\n{advice}")
+    return SplitclipError(f"Listening stopped because of an error: {error}\nTry again, or choose the spoken language.")
+
+
 def transcribe(
     video: Path,
     model: str = "",
@@ -440,7 +448,10 @@ def transcribe(
         )  # fmt: skip
         if not _is_file(model):
             log("listening with faster-whisper (the first run downloads a model)")
-            return _faster_whisper(wav, model or DEFAULT_MODEL, language, log, start, on_cues, endpoint)
+            try:
+                return _faster_whisper(wav, model or DEFAULT_MODEL, language, log, start, on_cues, endpoint)
+            except (MemoryError, RuntimeError, ValueError) as e:
+                raise _explained(e) from e
         log("listening with whisper.cpp")
         cues = _readable(_whisper_cpp(wav, model, language, Path(tmp)))
         cues = [srt.Cue(round(start + c.start, 3), round(start + c.end, 3), c.lines) for c in cues]

@@ -80,6 +80,12 @@ def check_cancelled() -> None:
         raise Cancelled("Stopped")
 
 
+def _failed(proc: subprocess.CompletedProcess[str]) -> SplitclipError:
+    tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
+    name = proc.args[2] if proc.args[0] == sys.executable else Path(proc.args[0]).name
+    return SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
+
+
 def run(
     cmd: list[str], cwd: Path | None = None, check: bool = True, env: dict[str, str] | None = None,
     watch: Callable[[], None] | None = None,
@@ -110,9 +116,7 @@ def run(
                 raise
     proc = subprocess.CompletedProcess(cmd, child.returncode, out, err)
     if check and proc.returncode != 0:
-        tail = "\n".join(proc.stderr.strip().splitlines()[-12:])
-        name = cmd[2] if cmd[0] == sys.executable else Path(cmd[0]).name
-        raise SplitclipError(f"{name} failed with exit code {proc.returncode}:\n{tail}")
+        raise _failed(proc)
     return proc
 
 
@@ -157,7 +161,10 @@ def _pair(text: str) -> tuple[int, int]:
 def _probe_with_ffmpeg(path: Path) -> MediaInfo:
     """Read `ffmpeg -i` output, for machines without ffprobe."""
     cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path)]
-    text = run(cmd, check=False).stderr  # without an output file it always says that it failed
+    proc = run(cmd, check=False)  # without an output file it always says that it failed
+    if "Input #0" not in proc.stderr:  # damaged, or something else than a video
+        raise _failed(proc)
+    text = proc.stderr
     streams = [line for line in text.splitlines() if re.match(r"\s*Stream #", line)]
     videos = [s for s in streams if ": Video:" in s]
     # Cover art is listed as a video stream too.

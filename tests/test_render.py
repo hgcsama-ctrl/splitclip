@@ -50,6 +50,19 @@ def test_unreadably_long_subtitles_are_refused():
         overlay.subtitle(Sub(0, 1, "字" * 200, "word " * 200), 1080, 180)
 
 
+def test_wide_clips_have_bigger_letters():
+    text = Sub(0, 1, "字幕", "a translation")
+    heights = []
+    for ratio in ("9:16", "16:9"):
+        canvas = Canvas.of(ratio)
+        for scale in map(canvas.text_scale, TEXT_SIZES):
+            room = canvas.fit(1920, 1080, scale)[3].height
+            box = overlay.subtitle(text, canvas.width, room, scale=scale).getbbox()
+            heights.append(box[3] - box[1])
+    tall, wide = heights[:3], heights[3:]
+    assert all(w == pytest.approx(1.25 * t, rel=0.06) for t, w in zip(tall, wide, strict=True))
+
+
 @pytest.mark.ffmpeg
 def test_text_is_checked_against_the_panel_it_gets(tmp_path):
     src, info = tmp_path / "wide.mp4", MediaInfo(1920, 1080, 60, True)
@@ -118,7 +131,7 @@ def test_bigger_letters_still_fit_their_panel():
     source = MediaInfo(1920, 1080, 10.0, True)
     for ratio in SIZES:
         canvas = Canvas.of(ratio)
-        for scale in TEXT_SIZES.values():
+        for scale in map(canvas.text_scale, TEXT_SIZES):
             w, h, top, panel, on_picture = canvas.fit(source.width, source.height, scale)
             assert top >= 0 and panel.y + panel.height <= canvas.height
             assert on_picture or panel.y >= top + h

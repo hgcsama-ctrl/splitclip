@@ -50,6 +50,10 @@ class Canvas:
     def bar_height(self) -> int:
         return 180 if self.height >= 1900 else 150
 
+    def text_scale(self, size: str) -> float:
+        """How big the letters are. A wide clip gets small on a phone held upright, so there they are bigger."""
+        return TEXT_SIZES[size] * (1.25 if self.wide else 1)
+
     def split(self) -> tuple[Panel, Panel, Panel]:
         """Camera on top, subtitle bar, screen below."""
         rest = self.height - self.bar_height
@@ -318,7 +322,8 @@ def check_outputs(spec: Spec, out_dir: Path, name: str) -> None:
 
 def check_text(spec: Spec, ratio: str, infos: dict[Path, MediaInfo] | None = None) -> None:
     """Find subtitles that are too long for the screen before rendering anything."""
-    canvas, scale, problems = Canvas.of(ratio), TEXT_SIZES[spec.subtitle_size], []
+    canvas, problems = Canvas.of(ratio), []
+    scale = canvas.text_scale(spec.subtitle_size)
     for i, shot in enumerate(spec.shots):
         for j, sub in enumerate(shot.subs):
             if shot.layout == "split" and not canvas.wide:
@@ -383,7 +388,7 @@ def _join(spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path,
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         work = Path(tmp)
         names, matrix = [], {src: _matrix(src, info) for src, info in infos.items()}
-        scale, shots = TEXT_SIZES[spec.subtitle_size], spec.shots
+        scale, shots = canvas.text_scale(spec.subtitle_size), spec.shots
         for i, shot in enumerate(shots):
             log(f"[{i + 1}/{len(shots)}] {shot.sid} ({shot.duration:.2f}s)")
             fades = []  # They hide clicks at the cuts. Where the sound goes on, they would be a dip.

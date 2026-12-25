@@ -42,7 +42,7 @@ One clip can mix three layouts:
 | `shots` | yes | List of shots, played in order. |
 | `layout` | no | Default layout for all shots: `split` (default), `fit` or `crop`. |
 | `format` | no | Shape of the clip: a ratio or a platform from the table below. Default: `9:16`. `render --for` overrides it. |
-| `subtitle_size` | no | How big the subtitles are: `normal`, `large` or `huge`. Default: `normal`. Long ones still shrink until they fit. |
+| `subtitle_size` | no | How big the subtitles are: `normal`, `large` or `huge`. Default: `normal`. Long ones still shrink until they fit. In `16:9` all three are a quarter bigger, for phones held upright. |
 | `cover_at` | no | Time in the finished clip to use for the cover. Default: the middle. |
 | `max_duration` | no | Longest clip allowed. Default: 90. |
 

@@ -632,9 +632,9 @@ function draw(){
   drawViews();drawSegments();summary();tick()
 }
 /* Show lines that came by themselves, and leave alone what somebody is reading, typing or moving. */
-function refresh(rows=[]){
+function refresh(rows=[],moved=false){
   const list=step===1?$('script'):$('cues'),chosen=picked!==null&&$('script').children[picked]?.cue
-  if(step===4&&rows.length&&!rows.some(held))return summary()
+  if(step===4&&rows.length&&!moved&&!rows.some(held))return summary()
   if(step===4||P.cues.length===rows.length||step===1&&list.children.length+rows.length!==P.cues.length)return steady(draw)
   if(step===1){
     $('meanwhile').hidden=!listening;$('find').hidden=P.cues.length<15;starters();if(rows.length)squeezeIn(rows);if(chosen)picked=P.cues.indexOf(chosen)
@@ -665,13 +665,14 @@ let seen={},run=null // how many lines of each run this page has: a save tells t
 const inOrder=(a,b)=>a.start-b.start
 function arrived(j){
   const rows=j.rows||[],have=seen[j.run]||0;if(have>1e8||!rows.length&&JSON.stringify(j.heard)===JSON.stringify(P.heard))return
-  const first=!P.cues.length,fresh=untouched(),h=FIELDS.indexOf('heard')
+  const first=!P.cues.length,guessed=untouched(),h=FIELDS.indexOf('heard');let moved=false
   seen[j.run]=have+rows.length;P.heard=j.heard;P.cues.push(...rows);P.cues.sort(inOrder);number();memo.clear()
   for(const x of[...past,...future])if(!x.closed){x.was[0]=JSON.stringify([...JSON.parse(x.was[0]),...rows].sort(inOrder));x.was[h]=JSON.stringify(P.heard)} // going back must not take them away
-  const [a,b]=P.heard[0]||[1,0];if(fresh&&!dragging&&!a&&b>Math.min(31,P.duration-1)&&P.segments[0].end!==preset()){P.segments=[{start:0,end:preset()}];touch('segments');if(!$('segs').contains(document.activeElement))drawSegments()} // end the first guess after a whole sentence
-  if(!rows.length)return
-  if(first)$('cuemore').open=false
-  refresh(rows.sort(inOrder))
+  const [a,b]=P.heard[0]||[1,0];if(guessed&&!dragging&&!a&&b>Math.min(31,P.duration-1)&&P.segments[0].end!==preset()){moved=true;P.segments=[{start:0,end:preset()}];touch('segments');if(!$('segs').contains(document.activeElement))drawSegments()} // end the first guess after a whole sentence
+  if(!rows.length&&!moved)return
+  if(first&&rows.length)$('cuemore').open=false
+  if(P.outputs?.length&&rows.some(held))P.fresh=false // the finished video doesn't show these lines
+  refresh(rows.sort(inOrder),moved)
 }
 /* Put rows into a list while the one at its top stays under the eyes of whoever is reading. */
 function still(list,add){
@@ -1452,7 +1453,8 @@ function understand(text){
   const last=Math.max(0,...lines.keys()),most=Math.max(0,...P.cues.map(c=>c.n)),of=list=>P.cues.filter(c=>list.has(c.n)).map(c=>[c,list.get(c.n)]);let hits=of(lines),fixes=[]
   if(last>most&&lines.size>1)return {error:t('wrongcount')(last,most)}
   if(now==='fix'){
-    const chat=text.trim(),few=chat.length<(/[\u4e00-\u9fff]/.test(chat)?40:120)&&!/\d|[?？]|第.{1,3}[句行条]|其他|其余|另外|除了|以外|无法|不能|没法|抱歉|发给我|提供|粘贴|\b(?:others?|rest|except|apart|but|can(?:no|['’])?t|unable|sorry|paste|send|share|provide)\b/i.test(chat) // a sentence that only says so
+    const chat=text.trim(),one=/第[^-–~～到至]{1,3}[句行条]|\blines?\s*#?\d+\b(?!\s*(?:[-–~～]|to\b)\s*\d)|(?:^|\s)\d+\s*(?:→|->|=>|[|｜:：.、)）])/i.test(chat) // about a single line
+    const asked=/^[\s"'“”*_`>#-]*(?:没有要改的|nothing to correct)[\s"'“”*_`]*$/i.test(chat.split(/[\n。.!！]/)[0]),few=!one&&(asked||chat.length<(/[\u4e00-\u9fff]/.test(chat)?40:120)&&!/[?？]|其他|其余|另外|除了|以外|无法|不能|没法|抱歉|发给我|提供|粘贴|\b(?:others?|rest|except|apart|but|can(?:no|['’])?t(?! (?:find|see|spot))|unable|sorry|paste|send|share|provide)\b/i.test(chat)) // says only that
     if(!hits.length)return few&&/没有?.{0,6}(?:要改|修改|改的|问题|错误|听错)|(?:不用|不需要?|无需)改|无需|都(?:是)?(?:对|正确|没问题)|nothing.{0,12}(?:correct|chang|fix)|no (?:corrections?|changes?|mistakes?|errors?)|all.{0,12}(?:correct|right|good|fine)/i.test(text)?{error:t('allright')}:{error:t('nofix')}
     fixes=atHome(hits);hits=[];if(!fixes.length)return {error:t('allright')}
   }else fixes=atHome(of(right))

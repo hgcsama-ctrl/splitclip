@@ -299,6 +299,12 @@ def opened(tmp_path, monkeypatch, capsys, path):
     return project, parse_spec(build_spec(project)), said.err
 
 
+@pytest.mark.parametrize("name", ["___.cut.json", "长" * 300 + ".cut.json"])
+def test_a_name_that_no_clip_can_have_is_only_not_found(tmp_path, capsys, name):
+    assert main(["cut", str(tmp_path), str(tmp_path / name)]) == 2
+    assert capsys.readouterr().err.startswith("error: ")
+
+
 def test_the_editor_opens_the_clip_made_last_and_names_the_others(tmp_path, monkeypatch, capsys):
     folder = prepared(tmp_path, CUES)
     for name, answer, shapes in (("", "CUT 1-2", ["1:1"]), ("打工 人", "CUT 2-4\n2|全部拉满", ["x", "9:16"])):

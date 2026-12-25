@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw
 from . import fonts, overlay, srt
 from .errors import Cancelled, SplitclipError
 from .formats import SIZES
-from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, read_from, require, run, upright
+from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, read_from, require, run, sound_missing, upright
 from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
@@ -249,7 +249,11 @@ def _render_shot(
     graph.append(f"[{last}]format=yuv420p,{BT709}[vout]")  # again, since older versions label it like [bg]
 
     if info.has_audio:
-        audio = f"[0:a:{info.audio}]atrim=0:{end:.6f},aresample=48000:async=1:first_pts=0,"
+        audio, enter = f"[0:a:{info.audio}]", shot.start - pre
+        if sound_missing(shot.src, info, enter, shot.start):
+            audio = f"[{add_input('-vn', '-i', shot.src.resolve())}:a:{info.audio}]"
+            audio += f"atrim=start={enter:.6f},asetpts=PTS-{enter:.6f}/TB,"
+        audio += f"atrim=0:{end:.6f},aresample=48000:async=1:first_pts=0,"
         audio += f"atrim=start={pre:.6f},asetpts=PTS-STARTPTS,"
     else:
         audio = f"[{add_input('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]"

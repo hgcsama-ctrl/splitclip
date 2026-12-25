@@ -182,7 +182,11 @@ def test_words_to_come_change_only_the_last_two_lines():
     "text",
     [
         "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目",
+        "請不吝點贊 訂閱 轉發",
+        "点点栏目 点点栏目",
         "字幕by索兰娅",
+        "中文字幕志愿者 杨栋梁",
+        " Subtitles by the Amara.org community",
         "并且使用简体中文的符号。",
         speech.HINTS["zh-hant"],
         speech.HINTS["en"],
@@ -201,6 +205,23 @@ def test_what_whisper_hears_in_music_is_no_subtitle(long_sound, text):
     cues = speech._listen(model, long_sound, "zh", lambda _: None, 0.0, None)
     assert [c.lines for c in cues] == [("你好",)] * 5
     assert all(99 not in hint for *_, hint in model.heard[1:])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "请不吝批评指正。",
+        "喜欢的话，请不吝点赞，订阅我的频道，我们下期再见。",
+        "你先点点栏目管理。",
+        "这里可以选简体中文，还有一个输入符号的按钮。",
+        "我们在招字幕志愿者，欢迎报名。",
+        "Go to amara.org, and you can write subtitles for it.",
+        "Is that clear? Yes, it is.",
+    ],
+)
+def test_what_people_say_stays(text):
+    cue = srt.Cue(0.0, 2.0, (text,))
+    assert speech._tidy([cue], "en") == [cue] and not speech._made_up(text)
 
 
 def test_a_piece_without_punctuation_is_no_example_for_the_next_one(long_sound, monkeypatch):
@@ -333,7 +354,7 @@ def test_trouble_comes_with_advice(monkeypatch, tmp_path, error, said):
         raise error
 
     monkeypatch.setattr(speech, "engine", lambda model="": "fake")
-    monkeypatch.setattr(speech, "probe", lambda video: SimpleNamespace(audio=0))
+    monkeypatch.setattr(speech, "probe", lambda video: SimpleNamespace(audio=0, stream=0))
     monkeypatch.setattr(speech, "ffmpeg", lambda *_: None)
     monkeypatch.setattr(speech, "_faster_whisper", fail)
     with pytest.raises(SplitclipError, match=said):

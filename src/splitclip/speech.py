@@ -22,7 +22,7 @@ from typing import Any
 
 from . import srt
 from .errors import Cancelled, SplitclipError, not_started
-from .media import check_cancelled, ffmpeg, probe, require, run
+from .media import check_cancelled, ffmpeg, in_step, probe, require, run, sound_missing
 
 MODEL_ENV = "SPLITCLIP_WHISPER_MODEL"
 DEVICE_ENV = "SPLITCLIP_WHISPER_DEVICE"  # "mps" for Apple chips, "cuda" for an NVIDIA card with the CUDA libraries
@@ -62,8 +62,13 @@ HINTS = {
 }
 # What it hears in music: such a beginning, or the credits of the videos it has learnt from.
 MADE_UP = re.compile(
-    "spoken sentences, written|以下是普通[话話]的句子|[简簡繁][体體]中文.{0,8}符[号號]|[请請]不吝(?![赐賜指])|"
-    r"明[镜鏡][与與][点點]|[点點]{2}[栏欄]|索[兰蘭][娅婭]|字幕志[愿願]者|amara\.org",
+    r"(?:these are )?spoken sentences\W+written(?: with commas, full stops and question marks)?|"
+    r"以下是普通[话話]的句子(?:\W*使用[简簡繁][体體]中文)?|"
+    r"(?:[并並]且)?使用[简簡繁][体體]中文(?:的|\W*[并並]?[带帶]有)(?:[标標][点點])?符[号號]|"
+    r"[请請]不吝[点點][赞贊讚]\W*[订訂][阅閱](?:\W*(?:[转轉][发發]|打[赏賞]|支持))*|"
+    r"(?:打[赏賞])?(?:支持)?明[镜鏡][与與][点點]{2}[栏欄]目|^(?:[点點]{2}[栏欄]目\W*)+$|"
+    r"字幕\W*(?:by|由)?\W*索[兰蘭][娅婭]|^(?:中文)?字幕志[愿願]者[\s:：]+\w{2,4}\W*$|"
+    r"(?:subtitles|sous-titres|untertitel|subtítulos|legendas|sottotitoli|字幕)[^.]{0,40}amara\.org(?:.community)?",
     re.IGNORECASE,
 )
 
@@ -242,12 +247,18 @@ def _mandarin(text: str, language: str) -> str:
     return text.strip().rstrip("，、,")
 
 
+def _made_up(text: str) -> bool:
+    """Whether hardly anything is left of a text without what Whisper hears in music."""
+    letters = [len(re.findall(r"\w", part)) for part in (MADE_UP.sub("", text), text)]
+    return 3 * letters[0] < letters[1]
+
+
 def _tidy(cues: list[srt.Cue], language: str) -> list[srt.Cue]:
     """Leave out music and noise marks, and tidy up Mandarin."""
     if language.startswith("zh"):
         cues = [srt.Cue(c.start, c.end, tuple(_mandarin(line, language) for line in c.lines)) for c in cues]
     texts = [" ".join(c.lines) for c in cues]
-    return [c for c, x in zip(cues, texts, strict=True) if x and not NOISE.fullmatch(x) and not MADE_UP.search(x)]
+    return [c for c, x in zip(cues, texts, strict=True) if x and not NOISE.fullmatch(x) and not _made_up(x)]
 
 
 def _whisper_cpp(wav: Path, model: str, language: str, work: Path) -> list[srt.Cue]:
@@ -418,7 +429,7 @@ def _listen(
             done = (until - seconds + segment.end) * RATE / sound.getnframes()
             log(f"listening {min(99, int(100 * done))}%")
             said = [(float(w.start), float(w.end), w.word) for w in segment.words or []]
-            if not MADE_UP.search("".join(w[2] for w in said)):
+            if not _made_up("".join(w[2] for w in said)):
                 words += said
                 # A high temperature means that Whisper was lost. It forgets such text itself.
                 before = [] if segment.temperature > 0.5 else [*before, *segment.tokens][-223:]
@@ -468,10 +479,13 @@ def transcribe(
         part = ["-ss", f"{start:.3f}"] if start else []
         if end is not None:
             part += ["-t", f"{end - start:.3f}"]
+        info, source = probe(video), ["-i", video.resolve()]
         ffmpeg(
-            *part, "-i", video.resolve(), "-map", f"0:a:{probe(video).audio}",
+            *([*source, *part] if sound_missing(video, info, start, start) else [*part, *source]),
             # The same track the render uses, with silence kept in front when the sound starts late.
-            "-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "1", "-c:a", "pcm_s16le", wav,
+            "-map", f"0:a:{info.audio}", "-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "1",
+            "-c:a", "pcm_s16le", wav,
+            *in_step(video, f"v:{info.stream}"),
         )  # fmt: skip
         if not _is_file(model):
             log("listening with faster-whisper (the first run downloads a model)")

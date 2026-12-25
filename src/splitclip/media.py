@@ -300,6 +300,30 @@ def read_from(video: Path, at: float) -> list[str | Path]:
     return [*where, "-i", video.resolve()]
 
 
+def sound_missing(video: Path, info: MediaInfo, at: float, by: float) -> bool:
+    """Whether ffmpeg, when it enters the video at `at`, finds the first sound only after `by`.
+
+    It enters a .mkv file where the picture is. Some recorders write few pictures, long after the sound that belongs
+    to them, and then that sound is already past. Reading the file from its beginning finds it.
+    """
+    if at < 0.5 or not info.has_audio:
+        return False
+    cmd = [require("ffmpeg"), "-nostdin", "-v", "error", *map(str, read_from(video, at)), "-map", f"0:a:{info.audio}"]
+    out = run([*cmd, "-frames:a", "1", "-c", "copy", "-f", "framecrc", "-"], check=False).stdout
+    step, first = re.search(r"#tb 0: (\d+)/(\d+)", out), re.search(r"^0,[^,]*,\s*(-?\d+)", out, re.MULTILINE)
+    return not step or not first or int(first[1]) * int(step[1]) / int(step[2]) > by - at + 0.05
+
+
+def in_step(video: Path, other: str) -> list[str]:
+    """One more output for ffmpeg, which does nothing but use the stream `other`.
+
+    In .ts files it counts the time from the first of the streams in use, and picture and sound start up to a second
+    apart. So a command for one of them has to use the other one too.
+    """
+    ts = video.suffix.lower() in (".ts", ".mts", ".m2ts")
+    return ["-map", f"0:{other}", "-c", "copy", "-f", "null", "-"] if ts else []
+
+
 def on_screen(start: float, end: float, last_try: bool = True) -> str:
     """Filters that show from `start` on, at every 1/30 s, what a player shows. The input comes from `read_from`.
 
@@ -320,14 +344,15 @@ def grab_frame(video: Path, at: float, out: Path, quality: int = 2, info: MediaI
     info, error = info or probe(video), None
     out.unlink(missing_ok=True)  # an old picture there would look like a success
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
-        look = ",".join(upright(info, Path(tmp)))
+        look, sound = ",".join(upright(info, Path(tmp))), in_step(video, f"a:{info.audio}?")
         tries = list(dict.fromkeys(min(at, seconds) for seconds in (2.0, 15.0, 120.0, 1200.0)))
         for back in tries:
             chain = f"{on_screen(back, back + 0.5, back == tries[-1])},{look}"
             try:
                 ffmpeg(
                     *read_from(video, at - back), "-filter_complex", f"[0:v:{info.stream}]{chain}[v]", "-map", "[v]",
-                    "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(), cwd=Path(tmp),
+                    "-frames:v", "1", "-q:v", str(quality), "-update", "1", out.resolve(),
+                    *(["-frames:a", "1", *sound] if sound else []), cwd=Path(tmp),
                 )  # fmt: skip
             except Cancelled:
                 raise

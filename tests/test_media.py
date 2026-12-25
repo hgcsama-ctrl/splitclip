@@ -73,6 +73,22 @@ def test_the_first_seconds_of_a_recording_with_one_whole_picture(tmp_path):
         assert box_changes(shot, probe(video)) == []
 
 
+def test_a_recording_that_holds_its_pictures_back_has_sound(tmp_path, heard):
+    """An encoder keeps some pictures until it has more of them. If they are few, the sound is stored long before."""
+    video = tmp_path / "slides.mkv"
+    slides = "color=red:s=320x180:r=10:d=60,hue=h='120*floor(t/20)',select='not(mod(n,200))'"
+    ffmpeg("-f", "lavfi", "-i", slides, "-f", "lavfi", "-i", "sine=300:d=60", "-fps_mode", "vfr",
+           "-c:v", "libx264", "-c:a", "aac", video)  # fmt: skip
+    done = clip(video, 25, 27, tmp_path / "out")
+    ffmpeg("-i", done.video, "-ac", "1", "-ar", "3000", "-f", "s16le", tmp_path / "a.raw")
+    sound = array("h", (tmp_path / "a.raw").read_bytes())
+    assert min(max(map(abs, sound[i : i + 300])) for i in range(300, 5700, 300)) > 1500
+    red, green, blue = pixel(done.cover)
+    assert green > max(red, blue)
+    speech.transcribe(video, start=25, end=27)
+    assert heard == [[0.0, 2.0, 2.0]]
+
+
 @pytest.mark.parametrize("kind", ["mp4", "mkv"])
 def test_a_video_that_was_trimmed_without_encoding_it_again(tmp_path, kind):
     """Its sound begins at once, its picture seconds later. The clip has both, as in a player."""
@@ -204,12 +220,10 @@ def test_a_damaged_file_and_one_without_a_picture_are_told_apart(tmp_path, reade
         reader(tmp_path / "sound.wav")
 
 
-def test_only_the_chosen_part_is_heard(tmp_path, monkeypatch):
-    video, heard = tmp_path / "beep.mkv", []
-    # The sound starts one second after the picture, with a tone from second 4 to 5.
-    ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=10:d=8", "-itsoffset", "1", "-f", "lavfi", "-i",
-           "sine=300:d=7,volume=0:enable='not(between(t,3,4))'", "-c:v", "ffv1", "-c:a", "flac", video)  # fmt: skip
-    monkeypatch.setattr(speech, "engine", lambda model="": "fake")
+@pytest.fixture
+def heard(monkeypatch):
+    """When the sound that Whisper gets begins and ends, and its length."""
+    heard = []
 
     def listen(wav, *_):
         with wave.open(str(wav), "rb") as f:
@@ -217,7 +231,18 @@ def test_only_the_chosen_part_is_heard(tmp_path, monkeypatch):
             heard.append([round(n / speech.RATE, 1) for n in (loud[0], loud[-1], f.getnframes())])
         return []
 
+    monkeypatch.setattr(speech, "engine", lambda model="": "fake")
     monkeypatch.setattr(speech, "_faster_whisper", listen)
+    return heard
+
+
+@pytest.mark.parametrize("kind", ["mkv", "ts"])
+def test_only_the_chosen_part_is_heard(tmp_path, heard, kind):
+    video, codecs = tmp_path / f"beep.{kind}", ["ffv1", "flac"] if kind == "mkv" else ["libx264", "aac"]
+    # The sound starts one second after the picture, with a tone from second 4 to 5.
+    ffmpeg("-f", "lavfi", "-i", "color=gray:s=320x180:r=10:d=8", "-itsoffset", "1", "-f", "lavfi", "-i",
+           "sine=300:d=7,volume=0:enable='not(between(t,3,4))'", "-c:v", codecs[0], "-c:a", codecs[1],
+           video)  # fmt: skip
     speech.transcribe(video)
     speech.transcribe(video, start=0.5, end=5.5)
     speech.transcribe(video, start=3.0)

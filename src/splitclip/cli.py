@@ -136,10 +136,13 @@ def _name(clip: Path) -> str:
 def _found(text: str) -> str:
     """The cut.json of a clip, also when its --name is typed with the spaces that became `-` in the name of the file."""
     clip = Path(text)
-    if not text.endswith(f".{CUT}") or clip.exists() or not re.search(r"\w", _name(clip)):
-        return text
-    clip = clip.with_name(f"{file_name(_name(clip))}.{CUT}")
-    return str(clip) if clip.is_file() else text
+    try:
+        if text.endswith(f".{CUT}") and not clip.exists():
+            clip = clip.with_name(f"{file_name(_name(clip))}.{CUT}")
+            return str(clip) if clip.is_file() else text
+    except (SplitclipError, OSError):  # a name without letters, or one that is too long
+        pass
+    return text
 
 
 def _is_brief(path: str) -> bool:

@@ -77,6 +77,8 @@ In `16:9` every shot shows the whole picture with subtitles on top of it, becaus
 
 `cam_crop` and `scr_crop` are trimmed to the shape of their panel. In `9:16` that is 1080x856 on top and 1080x884 at the bottom. Most of the vertical trim comes off the bottom of the box, because faces usually sit near the top.
 
+Each shot has its own layout and boxes. To change them in the middle of a sentence, end one shot and start the next at the same source time: the sound goes on without a break.
+
 `pic_crop` is shown whole. A square leaves room for the subtitles below it. A box as tall and narrow as the clip fills it, and the subtitles go on the picture.
 
 ## Subtitle

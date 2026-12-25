@@ -151,8 +151,8 @@ def _matrix(src: Path, info: MediaInfo) -> str:
     if info.transfer:
         return "bt709"  # upright() has converted it
     text = run([require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(src.resolve())], check=False).stderr
-    video = [line for line in text.splitlines() if ": Video:" in line][info.stream]
-    said = re.search(r"\((?:tv, |pc, )?(bt709|bt2020|bt470|smpte|fcc)", video)
+    videos = [line for line in text.splitlines() if ": Video:" in line]
+    said = re.search(r"\((?:tv, |pc, )?(bt709|bt2020|bt470|smpte|fcc)", "".join(videos[info.stream :]))
     if said:
         return said[1] if said[1] in ("bt709", "bt2020") else "bt601"
     return "bt709" if info.height >= 720 else "bt601"
@@ -249,7 +249,7 @@ def _render_shot(
         i = add_input("-f", "concat", "-safe", "0", "-i", _subtitle_track(shot, W, bar, outline, work, name, scale))
         graph.append(f"[{last}][{i}:v]overlay=0:{bar.y}[subbed]")
         last = "subbed"
-    graph.append(f"[{last}]format=yuv420p,{BT709}[vout]")
+    graph.append(f"[{last}]format=yuv420p,{BT709}[vout]")  # again, since older versions label it like [bg]
 
     if info.has_audio:
         audio = f"[0:a:{info.audio}]aresample=48000:async=1:first_pts=0,atrim=start={pre:.6f},asetpts=PTS-STARTPTS,"

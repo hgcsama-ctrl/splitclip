@@ -358,8 +358,8 @@ def box_changes(shot: Shot, info: MediaInfo) -> list[float]:
     """Seconds after the start of a shot where its camera box suddenly holds another picture.
 
     Streams and edited videos often enlarge the camera or cut away from it, and the box stays where it was. Then the
-    picture is unlike the one 0.2 s before, and much lighter or darker. A cut within the same room, chat and a person
-    who moves stay below these limits. In a dark room it finds nothing.
+    picture is unlike the one 0.2 s before, much of it is lighter or darker, and hardly any part stays as it was. A cut
+    within the same room and a person who moves stay below these limits. In a dark room it finds nothing.
     """
     w, h, lag = 32, 24, FPS // 5
     left, top, width, height = shot.cam_crop or shot.pic_crop or (0, 0, info.width, info.height)
@@ -374,7 +374,8 @@ def box_changes(shot: Shot, info: MediaInfo) -> list[float]:
     pictures = [data[i : i + w * h] for i in range(0, len(data), w * h)]
     found: list[float] = []
     for n, (a, b) in enumerate(zip(pictures, pictures[lag:], strict=False), lag):
-        if sum(abs(x - y) for x, y in zip(a, b, strict=True)) < 40 * w * h:
+        steps = [abs(x - y) for x, y in zip(a, b, strict=True)]
+        if sum(steps) < 40 * w * h or sum(step < 12 for step in steps) > w * h / 3:
             continue
         one_colour = min(a) == max(a) or min(b) == max(b)
         if (one_colour or statistics.correlation(a, b) < 0.3) and (not found or n / FPS - found[-1] > 1):

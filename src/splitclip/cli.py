@@ -224,7 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = command("cut", _cut, "render a short answer to `brief`, then check the result; exits 1 if a check fails")
     p.add_argument("folder", type=Path, help="folder that `brief` made")
-    p.add_argument("answer", help="answer file, or - to read it from standard input")
+    p.add_argument("answer", help="answer file, the cut.json of a clip, or - to read from standard input")
     p.add_argument("--name", default="", help="file name for the clip, to make several from one video")
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
     platforms(p)

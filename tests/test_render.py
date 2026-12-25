@@ -1,4 +1,6 @@
+import array
 import json
+import math
 import subprocess
 from pathlib import Path
 
@@ -11,7 +13,7 @@ from splitclip.cli import build_parser, main
 from splitclip.errors import SplitclipError
 from splitclip.formats import SIZES
 from splitclip.media import MediaInfo, _probe_with_ffmpeg, ffmpeg, probe, require
-from splitclip.render import Canvas, aspect_crop, check_text, render, shown
+from splitclip.render import Canvas, aspect_crop, check_text, close_gaps, follows, render, shown
 from splitclip.spec import TEXT_SIZES, Shot, Sub, parse_spec
 
 
@@ -175,6 +177,33 @@ def test_all_sources_get_the_same_kind_of_colours(tmp_path):
     stream = [*read, "-c", "copy", "-bsf:v", "h264_mp4toannexb", "-an", "-f", "h264", "-"]
     units = subprocess.run(stream, capture_output=True, check=True).stdout.split(b"\0\0\1")[1:]
     assert len({unit.rstrip(b"\0") for unit in units if unit[0] & 31 in (7, 8)}) == 2  # one description for all
+
+
+def test_shots_that_touch_meet_exactly():
+    cuts = [1, 1.703, 2.411, 3.09, 3.8, 4.533]
+    shots = [{"src": "a.mp4", "start": a, "end": b, "layout": "fit"} for a, b in zip(cuts, cuts[1:], strict=False)]
+    shots += [{**shots[0], "start": 9, "end": 10}, {**shots[0], "src": "b.mp4", "start": 10, "end": 11}]
+    *talk, jump, other = close_gaps(parse_spec({"id": "a", "shots": shots})).shots
+    assert all(b.start == pytest.approx(a.start + a.duration) for a, b in zip(talk, talk[1:], strict=False))
+    assert all(abs(shot.start - cut) <= 0.5 / 30 + 1e-6 for shot, cut in zip(talk, cuts, strict=False))
+    assert (jump.start, other.start) == (9, 10)
+    assert not follows(talk[-1], jump) and not follows(jump, other)
+
+
+@pytest.mark.ffmpeg
+def test_the_sound_dips_at_a_cut_but_not_where_shots_touch(tmp_path):
+    ffmpeg("-f", "lavfi", "-i", "color=s=160x90:r=30:d=5", "-f", "lavfi", "-i", "sine=f=300:d=5", tmp_path / "a.mp4")
+    shots = [{"start": a, "end": b, "layout": "fit"} for a, b in ((0.5, 1.21), (1.21, 2), (3, 4))]
+    video = render(parse_spec({"id": "b", "src": "a.mp4", "shots": shots}, tmp_path), tmp_path).video
+    read = [require("ffmpeg"), "-v", "error", "-i", str(video), "-ac", "1", "-ar", "48000", "-f", "s16le", "-"]
+    sound = array.array("h", subprocess.run(read, capture_output=True, check=True).stdout)
+
+    def loud(at: float) -> float:
+        return math.hypot(*sound[round(at * 48000) - 240 : round(at * 48000) + 240])
+
+    touch, cut = 21 / 30, 45 / 30
+    assert loud(touch) > 0.8 * loud(touch - 0.2)
+    assert loud(cut) < 0.5 * loud(cut - 0.2)
 
 
 @pytest.mark.ffmpeg

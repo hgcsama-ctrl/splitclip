@@ -154,7 +154,27 @@ def _matrix(src: Path, info: MediaInfo) -> str:
     return "bt709" if info.height >= 720 else "bt601"
 
 
-def _render_shot(shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work: Path, name: str, scale: float) -> Path:
+def follows(before: Shot, shot: Shot) -> bool:
+    """Whether a shot goes on where the one before it stops in the source."""
+    return shot.src == before.src and abs(shot.start - before.start - before.duration) < 1 / FPS
+
+
+def close_gaps(spec: Spec) -> Spec:
+    """Let shots that touch in the source meet exactly.
+
+    A shot lasts a whole number of frames, so otherwise a few milliseconds would be lost or heard twice.
+    """
+    shots: list[Shot] = []
+    for shot in spec.shots:
+        if shots and follows(shots[-1], shot):
+            shot = replace(shot, start=shots[-1].start + shots[-1].duration)
+        shots.append(shot)
+    return replace(spec, shots=tuple(shots))
+
+
+def _render_shot(
+    shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work: Path, name: str, scale: float, fades: list[str]
+) -> Path:
     W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
     # Start early, on the frame grid: in footage with uneven frames, the picture on screen at
@@ -162,9 +182,9 @@ def _render_shot(shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work:
     pre = math.floor(min(shot.start, PREROLL) * FPS) / FPS
     inputs: list[str | Path] = [
         "-ss",
-        f"{shot.start - pre:.4f}",
+        f"{shot.start - pre:.6f}",
         "-t",
-        f"{pre + shot.duration + 0.2:.4f}",
+        f"{pre + shot.duration + 0.2:.6f}",
         "-i",
         shot.src.resolve(),
     ]
@@ -183,7 +203,7 @@ def _render_shot(shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work:
     graph = [f"color=c=black:s={W}x{H}:r={FPS}:d={dur}[bg]"]
     base = (
         f"[0:v:{info.stream}]fps={FPS}:start_time=0,tpad=stop_mode=clone:stop_duration={dur},"
-        f"trim=start={pre:.4f},setpts=PTS-STARTPTS,{','.join(upright(info, work))}"
+        f"trim=start={pre:.6f},setpts=PTS-STARTPTS,{','.join(upright(info, work))}"
     )
 
     # Two stacked panels make no sense in a wide frame, so split shots show the whole picture there.
@@ -228,14 +248,12 @@ def _render_shot(shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work:
     graph.append(f"[{last}]format=yuv420p,{BT709}[vout]")
 
     if info.has_audio:
-        audio = f"[0:a:{info.audio}]aresample=48000:async=1:first_pts=0,atrim=start={pre:.4f},asetpts=PTS-STARTPTS,"
+        audio = f"[0:a:{info.audio}]aresample=48000:async=1:first_pts=0,atrim=start={pre:.6f},asetpts=PTS-STARTPTS,"
     else:
         audio = f"[{add_input('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo')}:a]"
-    # Pad then trim to the exact picture length. The tiny fades hide clicks at the cuts.
-    graph.append(
-        f"{audio}aresample=48000,aformat=channel_layouts=stereo,apad,atrim=end_sample={shot.frames * 48000 // FPS},"
-        f"afade=t=in:d=0.02,afade=t=out:st={max(0.0, shot.duration - 0.025):.4f}:d=0.025[aout]"
-    )
+    # Pad then trim to the exact picture length.
+    trim = f"atrim=end_sample={shot.frames * 48000 // FPS}"
+    graph.append(",".join([f"{audio}aresample=48000,aformat=channel_layouts=stereo,apad", trim, *fades]) + "[aout]")
 
     # This is the finished picture, but PCM audio: no AAC padding, so cuts stay in sync.
     out = work / f"{name}.mov"
@@ -319,7 +337,7 @@ def render(
     spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None, ratio: str = "", name: str = ""
 ) -> RenderResult:
     """Render a spec. `ratio` and `name` override the shape and the file name."""
-    canvas = Canvas.of(ratio or spec.format)
+    canvas, spec = Canvas.of(ratio or spec.format), close_gaps(spec)
     name = name or spec.id
     check_outputs(spec, out_dir, name)
     infos = check_sources(spec, probe)
@@ -347,7 +365,7 @@ def render_clean(
 
     Jianying, CapCut, Premiere and others can import these, so people can go on editing there.
     """
-    canvas, name = Canvas.of(ratio or spec.format), name or spec.id
+    canvas, name, spec = Canvas.of(ratio or spec.format), name or spec.id, close_gaps(spec)
     check_outputs(spec, out_dir, name)
     infos = check_sources(spec, probe)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -365,10 +383,16 @@ def _join(spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path,
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         work = Path(tmp)
         names, matrix = [], {src: _matrix(src, info) for src, info in infos.items()}
-        for i, shot in enumerate(spec.shots):
-            log(f"[{i + 1}/{len(spec.shots)}] {shot.sid} ({shot.duration:.2f}s)")
-            scale = TEXT_SIZES[spec.subtitle_size]
-            names.append(_render_shot(shot, infos[shot.src], matrix[shot.src], canvas, work, f"{i:03d}", scale).name)
+        scale, shots = TEXT_SIZES[spec.subtitle_size], spec.shots
+        for i, shot in enumerate(shots):
+            log(f"[{i + 1}/{len(shots)}] {shot.sid} ({shot.duration:.2f}s)")
+            fades = []  # They hide clicks at the cuts. Where the sound goes on, they would be a dip.
+            if i == 0 or not follows(shots[i - 1], shot):
+                fades.append("afade=t=in:d=0.02")
+            if i == len(shots) - 1 or not follows(shot, shots[i + 1]):
+                fades.append(f"afade=t=out:st={max(0.0, shot.duration - 0.025):.4f}:d=0.025")
+            info, look = infos[shot.src], matrix[shot.src]
+            names.append(_render_shot(shot, info, look, canvas, work, f"{i:03d}", scale, fades).name)
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         log("joining shots")

@@ -14,6 +14,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import wave
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -63,6 +64,7 @@ OnCues = Callable[[list[srt.Cue], float], None]
 RATE = 16000  # samples per second, what Whisper needs
 # How many seconds to listen to at a time. The first piece is short, so that the first lines come soon.
 FIRST, PIECE = 60, 600
+OFTEN = 2  # seconds to wait at least before finished lines of a piece are handed on again
 
 
 def _model(model: str) -> str:
@@ -376,6 +378,12 @@ def _faster_whisper(
         return _listen(loaded, sound, language, log, start, on_cues)
 
 
+def _lines(words: list[Word], samples: Any, language: str, at: float) -> list[srt.Cue]:
+    """The lines of a piece that begins at the second `at`."""
+    lines = _readable(_tidy(group_words(_snap(words, samples)), language), len(samples) / RATE)
+    return [srt.Cue(round(at + c.start, 3), round(at + c.end, 3), c.lines) for c in lines]
+
+
 def _listen(
     loaded: Any, sound: wave.Wave_read, language: str, log: Callable[[str], None], start: float, on_cues: OnCues | None
 ) -> list[srt.Cue]:
@@ -385,6 +393,7 @@ def _listen(
         language = _language(loaded, sound)
     cues: list[srt.Cue] = []
     before: list[int] = []  # what was said last, as Whisper's own tokens: without it a piece forgets punctuation
+    told = time.monotonic()
     while len(samples := _piece(sound, PIECE if sound.tell() else FIRST)):
         check_cancelled()
         until, seconds, words = sound.tell() / RATE, len(samples) / RATE, []
@@ -395,16 +404,20 @@ def _listen(
             vad_filter=True,
             initial_prompt=before or HINTS.get(language),
         )
+        at = start + until - seconds
         for segment in segments:  # each step of this loop is where the work happens
-            check_cancelled()
             done = (until - seconds + segment.end) * RATE / sound.getnframes()
             log(f"listening {min(99, int(100 * done))}%")
             words += [(float(w.start), float(w.end), w.word) for w in segment.words or []]
             # A high temperature means that Whisper was lost. It forgets such text itself.
             before = [] if segment.temperature > 0.5 else [*before, *segment.tokens][-223:]
-        at = start + until - seconds
-        lines = _readable(_tidy(group_words(_snap(words, samples)), language), seconds)
-        cues += [srt.Cue(round(at + c.start, 3), round(at + c.end, 3), c.lines) for c in lines]
+            if on_cues and time.monotonic() - told > OFTEN:
+                lines = _lines(words, samples, language, at)
+                if len(lines) > 2:  # the words to come can still change the last two, but none before them
+                    on_cues(cues + lines[:-2], lines[-2].start)
+                told = time.monotonic()
+            check_cancelled()  # only now, so that a stop keeps what was heard until then
+        cues += _lines(words, samples, language, at)
         if on_cues:
             on_cues(list(cues), start + until)
     return cues

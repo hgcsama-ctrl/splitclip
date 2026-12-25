@@ -1,3 +1,4 @@
+import random
 import subprocess
 import sys
 import threading
@@ -108,6 +109,65 @@ def test_long_sound_is_heard_piece_by_piece(long_sound):
     assert [(c.start, c.end, c.lines) for c in cues] == [(t, t + 2, ("你好",)) for t in (102, 162, 762)]
     assert seen == [(cues[:1], 160), (cues[:2], 760), (cues, 1100)]
     assert said == [f"listening {n}%" for n in (0, 0, 6, 66)]
+
+
+@pytest.fixture
+def talk(monkeypatch):
+    """Says a sentence in every ten seconds of sound: three seconds of waiting, then its two parts come at once."""
+
+    def segments(seconds):
+        for at in range(0, seconds, 10):
+            talk.waited += 3
+            talk.heard += 10
+            if talk.heard == 500:
+                talk.stop.set()
+            for begin, text in ((at, "So you can see"), (at + 4, "it is over there" if at % 30 else "it")):
+                said = enumerate(text.split())
+                words = [SimpleNamespace(start=begin + i, end=begin + i + 1, word=f" {word}") for i, word in said]
+                yield SimpleNamespace(end=words[-1].end, words=words, temperature=0.0, tokens=[])
+
+    talk = Model()
+    talk.waited, talk.heard, talk.stop = 0, 0, threading.Event()
+    talk.transcribe = lambda samples, **_: (segments(len(samples) // speech.RATE), None)
+    monkeypatch.setattr(speech, "time", SimpleNamespace(monotonic=lambda: talk.waited))
+    return talk
+
+
+def test_finished_lines_come_while_a_piece_is_heard(long_sound, talk):
+    seen = []
+    cues = speech._listen(
+        talk, long_sound, "en", lambda _: None, 0.0, lambda c, until: seen.append((talk.heard, until, c))
+    )
+    assert len(seen) == 97  # not again for the second part, and not while a piece has only one or two lines
+    for heard, until, given in seen:
+        assert given == cues[: len(given)] and all(c.start >= until for c in cues[len(given) :])
+        assert heard - until <= 20 and (not given or given[-1].end <= until)
+
+
+def test_a_stop_in_a_piece_loses_little(long_sound, talk):
+    seen = []
+    media.cancel_with(talk.stop)
+    try:
+        with pytest.raises(Cancelled):
+            speech._listen(talk, long_sound, "en", lambda _: None, 0.0, lambda *given: seen.append(given))
+    finally:
+        media.cancel_with(None)
+    cues, until = seen[-1]
+    assert talk.heard == 500 and until == 480 and cues[-1].start == 474
+
+
+def test_words_to_come_change_only_the_last_two_lines():
+    chance, vocabulary = random.Random(1), [" the", " of", " I", " wait,", " extraordinarily", " 5", "%", " no."]
+    for _ in range(200):
+        words, end = [], 0.0
+        for _ in range(40):
+            start = end + chance.choice([0, 0, 0, 0.2, 0.7])
+            end = start + chance.choice([0.1, 0.3, 0.5, 1.5, 2.5])
+            words.append((start, end, chance.choice(vocabulary)))
+        lines = speech._readable(speech.group_words(words))
+        for n in range(1, 40):
+            some = speech._readable(speech.group_words(words[:n]))[:-2]
+            assert some == lines[: len(some)]
 
 
 def test_stopping_keeps_what_was_heard(long_sound):

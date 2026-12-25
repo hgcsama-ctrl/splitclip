@@ -21,7 +21,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 **A better picture**
 
 - **A third way to place the picture: one part of it, shown large.** For one person in a wide picture, or one corner of the screen.
-- **The boxes can change during the clip.** Six small pictures in step 3 show how the clip looks from start to end. Click one that is wrong and press “Use other boxes from here on”. The sound goes on without a gap.
+- **The picture can change during the clip.** Six small pictures in step 3 show how it looks from start to end. Click one that is wrong and press “Use other boxes from here on”. From there on it has boxes and a layout of its own, and the sound goes on without a gap.
 - **Making a video takes about half as long**, because the picture is encoded once instead of twice. It also looks slightly better, and files are about 10% larger.
 - Colours are right for more kinds of video, such as old ones in low resolution, some from phones and some screen recordings.
 - Sound stays exactly in step in clips with many cuts. Before, it could run about 14 ms early.

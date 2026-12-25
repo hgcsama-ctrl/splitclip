@@ -273,7 +273,7 @@ def test_a_report_keeps_names_and_links_out(client, tmp_path, monkeypatch):
     assert "Last error" not in client.json("/api/report")["text"]
     assert client.fails("/api/upload?name=my%20secret.mp4", b"not a video", "PUT") == 400
     text = client.json("/api/report")["text"]
-    assert "Last error" in text and "Invalid data" in text
+    assert "Last error" in text and ("Invalid data" in text or "No video stream" in text)  # with and without ffprobe
     assert "secret" not in text and str(tmp_path) not in text
 
     for trouble, left in (

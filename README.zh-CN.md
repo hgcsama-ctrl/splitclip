@@ -4,7 +4,7 @@
 
 [English](README.md) | 简体中文
 
-**[⬇ 下载 Windows 版](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**（约 560 MB，解压双击就能用） · [Mac 和 Linux](#mac-和-linux) · [让 Agent 来剪](#让编程-agent-来剪) · [看演示视频](https://www.bilibili.com/video/BV18MSYzSEx2/)
+**[⬇ 下载 Windows 版](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**（约 560 MB，解压双击就能用） · [Mac 和 Linux](#mac-和-linux) · [让 Agent 来剪](#让编程-agent-来剪) · [看演示视频](https://www.bilibili.com/video/BV18MSYzSEx2/) · [☕ 支持作者](#支持作者)
 
 <a href="https://www.bilibili.com/video/BV18MSYzSEx2/"><img src="docs/assets/before-after.gif" width="820" alt="左边是横屏原视频，框出了人脸和屏幕；右边是剪好的竖屏短片，中间有中英双语字幕"></a>
 

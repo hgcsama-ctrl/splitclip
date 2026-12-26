@@ -1481,32 +1481,34 @@ function likeness(a,b){
 function around(a,b){const prev=P.cues[P.cues.indexOf(a)-1],next=P.cues[P.cues.indexOf(b)+1];return [Math.max(0,a.start-PAD,Math.min(a.start,prev?.end??0)),Math.min(P.duration,b.end+PAD,next?Math.max(b.end,next.start):1e9)]}
 /* The words of a title or a reason, without what a chat puts around them. */
 const tidy=s=>bare(s).replace(/^(?:标题|理由|原因|title|why|reason)\s*[:：]\s*/i,'').replace(/^[《「“"](.*)[》」”"]$/,'$1').trim()
-const LENGTH=/^[约~～≈\d\s.,:：()（）‐-―-]*(?:s|secs?|seconds?|秒|分钟?)?[)）]?$/i // a column that only says how long it is, or when
+const LENGTH=/^[约~～≈\d\s.,:：()（）‐-―-]*(?:s|secs?|seconds?|秒|分钟)?[)）]?$/i // a column that only says how long it is, or when
 /* Each CUT line is a candidate: where it is, its title and the reason for it. Several ranges in one line are its parts.
    They are given in line numbers or in seconds: numbers with a point or a colon are seconds. */
 function readAnswer(text){
-  const cuts=[],sure=new Map(),maybe=new Map(),right=new Map(),fixing=mode()==='fix',finding=mode()==='find',line=n=>P.cues.find(c=>c.n===n),words=n=>line(n)?.text||'';let lost=false,col=-1,next={} // `next`: a title that stands above its cut
+  const cuts=[],sure=new Map(),maybe=new Map(),right=new Map(),fixing=mode()==='fix',finding=mode()==='find',line=n=>P.cues.find(c=>c.n===n),words=n=>line(n)?.text||'';let lost=false,table=false,next={} // `next`: a title that stands above its cut
   const put=(list,n,x)=>{if(x&&(!list.has(n)||alike(list.get(n),words(n))))list.set(n,x)} // the first answer counts, unless it only repeats the line
-  const S='(?:s(?:ec(?:onds?|s)?)?(?![a-z])|秒)?',A=`(\\d+(?::\\d+)*(?:[.,]\\d+)?)\\s*${S}\\s*(?:-|to|到|至)\\s*#?(\\d+(?::\\d+)*(?:\\.\\d+|,\\d{1,2}(?!\\d|\\s*${S}\\s*(?:-|to|到|至)))?)\\s*${S}`,same=s=>s.replace(/[‐-―−～~]/g,'-').replace(/[s秒\s]/g,'')
+  const S='(?:s(?:ec(?:onds?|s)?)?(?![a-z])|秒|句|行)?',A=`(\\d+(?::\\d+)*(?:[.,]\\d+)?)\\s*${S}\\s*(?:-+>?|to|到|至)\\s*[#第]?(\\d+(?::\\d+)*(?:\\.\\d+|,\\d{1,2}(?!\\d|\\s*${S}\\s*(?:-|to|到|至)))?)\\s*${S}`,same=s=>s.replace(/[‐-―−～~]/g,'-').replace(/[s秒\s]/g,'')
   const range=s=>/^\d[\d.:]*-\d[\d.:]*$/.test(same(s)),own=(s,c)=>c&&same(s)===`${c.start.toFixed(1)}-${c.end.toFixed(1)}`,KIND='(?:option|candidate|alternative|clip|moment|pick|方案|选项|备选|片段|候选)'
   for(const full of text.split('\n')){
-    let raw=full.replace(/<br\s*\/?>/gi,' ').replace(/｜/g,'|');const row=raw.split('|').map(x=>bare(x).trim())
-    if(row.some(x=>/^CUT$/i.test(x)))col=row.findIndex(x=>/^CUT$/i.test(x));else if(col>=0&&row.length>col+1&&range(row[col]))raw='CUT '+row.slice(col).join(' | ') // a table with a column of cuts
+    let raw=full.replace(/<br\s*\/?>/gi,' ').replace(/\\\|/g,'|').replace(/(\d\s*)－(?=\s*\d)/g,'$1-');if(!raw.includes('|'))raw=raw.replace(/｜/g,'|') // beside plain bars, a wide one is part of a title
+    const row=raw.split('|').map(x=>bare(x).trim()),at=row.findIndex(range)
+    if(/^\W*CUT\W*\d?\W*$/i.test(raw)&&row.length<2){table=true;continue} // “CUT 1”, and the numbers below it
+    if(row.length>2&&row.some(x=>/^(?:CUT|标题|title)$/i.test(x)))table=true;else if(row.length<2&&raw.trim())table=false;else if(table&&at>=0&&row.filter(Boolean).length>2&&!/CUT/i.test(raw))raw='CUT '+row.slice(at).join(' | ') // a table with a column of cuts
     raw=raw.replace(/^\W*\d+\s*\|\s*(?=[*`]*CUT\s+[\d.:]+\s*[‐-―−～~-]\s*[\d.:]+[*`]*\s*\|)/,'') // one with numbered rows
     const flat=raw.replace(/[*`]/g,'').trim(),plain=flat.replace(/：/g,':').replace(/[‐-―−～~]/g,'-')
-    const head=plain.match(RegExp(`^\\W*(?:\\d+[^\\w|]+)?(?:${KIND}\\W*[123abc]?\\W+)?CUT\\b\\W*?`+A,'i')),mine=bare(raw.trim().replace(/^(?:[#>•-]+\s*|\*\s+|\d+[.)、]\s*)+/,''))
+    const head=plain.match(RegExp(`^\\W*(?:\\d+[^\\w|]+)?(?:${KIND}\\W*[123abc]?\\W+)?CUT(?![a-z])\\W*?(?:\\d\\s*[:|.)]\\s*)??第?`+A,'i')),mine=bare(raw.trim().replace(/^(?:[#>•-]+\s*|\*\s+|\d+[.)、]\s*)+/,''))
     if(head){
       let rest=plain.slice(head[0].length),m=head,timed=false;const ranges=[]
       do{timed||=/[.:,]/.test(m[1]+m[2])||/\d\s*(?:s|秒)/i.test(m[0]);ranges.push([parseTime(m[1]),parseTime(m[2]),line(+m[1]),line(+m[2])])}while((m=rest.match(RegExp('^\\s*(?:[,，、;；&+]|and|和)\\s*'+A,'i')))&&(rest=rest.slice(m[0].length),true))
       const cells=mine.split('|');let said=cells.slice(cells.findIndex(x=>/CUT/i.test(x))+1).map(tidy).filter(x=>!LENGTH.test(x)) // in columns, or loosely behind the numbers
-      if(!said.length)said=flat.slice(flat.length-rest.length).split('|')[0].replace(/^[\s句行]*[(（[][^)）\]]*[)）\]]/,'').replace(/^[\s句行:：,，.。;；、—–-]+/,'').split(/\s*——\s*|\s+[—–-]\s+/).map(tidy).filter(x=>!LENGTH.test(x))
+      if(said.length<2)said=[...flat.slice(flat.length-rest.length).split('|')[0].replace(/^[\s句行]*[(（[][^)）\]]*[)）\]]/,'').replace(/^[\s句行:：,，.。;；、—–)）\]】｜-]+/,'').split(/\s*——\s*|\s+[—–-]\s+/).map(tidy).filter(x=>!LENGTH.test(x)),...said]
       let [title='',why='']=said;if(!why&&[...title].length>60)[title,why]=['',title]
-      cuts.push({ranges,timed,title:title||next.title||'',why:why||next.why||''});next={};continue
+      cuts.push({ranges,timed,loose:!raw.includes('|'),title:title||next.title||'',why:why||next.why||''});next={};continue
     }
     const named=mine.match(/^\**\|?\s*(TITLE|标题|WHY|REASON|推荐理由|理由|原因)\s*\**\s*[|:：]\s*(.+?)\s*\|?$/i)
     if(named&&finding){const k=/^(?:TITLE|标题)/i.test(named[1])?'title':'why',c=cuts.find(c=>!c[k]);if(c)c[k]=tidy(named[2]);else next[k]||=tidy(named[2]);continue}
-    const above=flat.match(RegExp(`^\\W*?${KIND}\\s*#?(?:[一二三四五六]|\\d|[abc]\\b)\\s*[:：|.、)）—–-]+\\s*(.+)$`,'i'));if(above&&finding&&!LENGTH.test(above[1])){next.title=tidy(above[1]);continue}
-    if(/^\W*CUT\b.*\d/i.test(plain))lost=true
+    const above=flat.match(RegExp(`^(?:\\W*?${KIND}\\s*#?(?:[一二三四五六]|\\d|[abc]\\b)|#+\\s+\\d+(?!\\s*\\|))\\s*[:：|.、)）—–-]+\\s*(.+)$`,'i'));if(above&&finding&&!LENGTH.test(above[1])){next.title=tidy(above[1]);continue}
+    if(/^\W*CUT(?![a-z]).*\d/i.test(plain))lost=true
     const cells=bare(raw.trim().replace(/^(?:[>•-]\s*|\*\s+)+(?=[\d|*`#])/,'')).replace(/^\||\|$/g,'').split('|').map(bare),n=cells[0].replace(/\*/g,'').trim().match(/^#?(\d+)$/)
     if(n&&cells.length>1){ // a time that was asked back is no translation, but a score such as 3-2 is
       const c=line(+n[1]),said=cells.slice(1).filter(Boolean),text=said.filter(x=>!range(x)),all=text.length?text:said.filter(x=>!own(x,c)),other=all.filter(x=>!alike(x,words(+n[1])))
@@ -1517,6 +1519,7 @@ function readAnswer(text){
     }
     const m=bare(raw).match(/^(\d+)\s*(?:[:、)：）]|\.(?!\d))\s*(\S.*)$/);if(m)put(maybe,+m[1],bare(m[2]))
   }
+  cuts.sort((a,b)=>a.loose-b.loose) // what a chat thinks aloud before it answers comes last
   const fits=([,,a,b])=>a&&b&&a.start<=b.start,lines=!cuts.some(c=>c.timed)&&cuts.some(c=>c.ranges.every(fits)) // all of one kind
   return {cuts:cuts.map(({ranges,title,why})=>({title,why,parts:lines?ranges.filter(fits).map(([,,a,b])=>around(a,b)):ranges})),sure,maybe,right,lost}
 }

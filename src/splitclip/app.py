@@ -29,12 +29,12 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
-from itertools import zip_longest
+from itertools import pairwise, zip_longest
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, demo, fonts, icon, speech, srt
+from . import __version__, demo, faces, fonts, icon, speech, srt
 from .audit import audit, doctor
 from .errors import Cancelled, Conflict, SplitclipError
 from .formats import PLATFORMS, SIZES, resolve
@@ -63,7 +63,9 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
     "picked", "numbered", "language", "heard", "title", "title_for", "ideas", "idea",
+    "boxed", "chosen", "declined",
 )  # fmt: skip
+ASIDE = ("numbered", "language", "ideas", "boxed", "chosen", "declined")  # no reason to refuse to make a video
 BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000
 DEMO = "Sample / 示例"
@@ -77,6 +79,11 @@ def home() -> Path:
     return Path(os.environ.get(HOME_ENV) or Path.home() / "splitclip")
 
 
+def _meet(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    """Whether a part goes on where the one before it stops: then only the boxes change there."""
+    return bool(a and b) and a["end"] == b["start"]
+
+
 def _said(cue: dict[str, Any]) -> bool:
     return bool(str(cue.get("text", "")).strip() or str(cue.get("translation", "")).strip())
 
@@ -85,7 +92,8 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
     """Turn an editor project into a clip spec."""
     layout, shots, total = project.get("layout", "fit"), [], 0.0
     cover, chosen = project.get("cover_at"), project.get("cover_from")
-    for segment in project["segments"]:
+    segments = project["segments"]
+    for before, segment, then in zip([None, *segments], segments, [*segments[1:], None], strict=False):
         start, end = float(segment["start"]), float(segment["end"])
         subs: list[dict[str, Any]] = []
         cues = sorted((c for c in project["cues"] if _said(c)), key=lambda c: c["start"])
@@ -102,7 +110,8 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
             if b - a < 0.05 or not (text or translation):
                 continue
             # A cut through the edge of a line would only flash it.
-            if b - a < 0.3 and b - a < (cue["end"] - cue["start"]) / 2:
+            goes_on = cue["start"] < start and _meet(before, segment) or cue["end"] > end and _meet(segment, then)
+            if b - a < 0.3 and b - a < (cue["end"] - cue["start"]) / 2 and not goes_on:
                 continue
             if not subs and a < 0.3:  # words in the very first picture, not a blink after it
                 a = 0.0
@@ -251,6 +260,16 @@ def _default_boxes(width: int, height: int) -> dict[str, list[int]]:
     }
 
 
+def _by_hand(project: dict[str, Any]) -> dict[str, Any]:
+    """What somebody did in step 3 before 0.7, which did not write it down: those boxes are not moved by themselves."""
+    if "boxed" in project or "chosen" in project:
+        return {}
+    first = _default_boxes(project.get("width", 0), project.get("height", 0))
+    moved = any(project.get(box, at) != at for box, at in first.items())
+    own = moved or any(s.get(key) for s in project["segments"] for key in ("layout", *first))
+    return ({"boxed": "own"} if own else {}) | ({"chosen": True} if project.get("layout", "fit") != "fit" else {})
+
+
 class Studio:
     """Projects on disk and the background jobs that work on them."""
 
@@ -277,7 +296,7 @@ class Studio:
             parts = [{"start": s["start"], "end": s["end"]} for s in made[0]["shots"]]
             first = {"n": 1, "idea": None, "title": "", "parts": parts, "outputs": project["outputs"]}
             project |= {"clip": 1, "clips": [first | {"made": made, "takes": project.get("takes", 1)}]}
-        return project
+        return project | _by_hand(project)
 
     def save(self, project: dict[str, Any]) -> None:
         path = self.root / project["id"] / "project.json"
@@ -314,7 +333,13 @@ class Studio:
 
     def delete(self, pid: str) -> None:
         """Remove a project, its copy of the video and its exports. An original elsewhere stays."""
-        folder = self.folder(pid)
+        folder, search = self.folder(pid), f"{pid}+faces"
+        if stop := self.stops.get(search):
+            stop.set()
+        for _ in range(100):  # Windows does not delete a video that is being read
+            if self.jobs.get(search, {}).get("state") != "running":
+                break
+            time.sleep(0.05)
         with self.lock:
             if self.jobs.get(pid, {}).get("state") == "running":
                 raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
@@ -381,9 +406,11 @@ class Studio:
             for shot in demo.SPEC["shots"]
             for s in shot["subs"]
         ]
+        # Where the streamer can be found, the sample shows it: step 3 does the same as with a video of one's own.
+        boxes = {"layout": "split", "cam_crop": list(demo.CAM_BOX), "scr_crop": [485, 130, 1000, 818]}
         return self.create(
-            folder, folder / demo.SPEC["src"], DEMO, cues=cues, layout="split",
-            segments=[{"start": 0.0, "end": 7.5}], cam_crop=list(demo.CAM_BOX), scr_crop=[485, 130, 1000, 818],
+            folder, folder / demo.SPEC["src"], DEMO, cues=cues, segments=[{"start": 0.0, "end": 7.5}],
+            **({} if faces.ready() else boxes),
         )  # fmt: skip
 
     def projects(self) -> list[dict[str, Any]]:
@@ -417,10 +444,15 @@ class Studio:
 
     # Background jobs
 
-    def start(self, key: str, kind: str, work: Callable[[Callable[[str], None]], Any], **more: Any) -> dict[str, Any]:
+    def start(
+        self, key: str, kind: str, work: Callable[[Callable[[str], None]], Any], quick: bool = False, **more: Any,
+    ) -> dict[str, Any]:  # fmt: skip
+        """Run `work` in the background. A `quick` one waits for no other job, and ends an older one of its key."""
         with self.lock:
             if self.jobs.get(key, {}).get("state") == "running":
-                raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
+                if not quick:
+                    raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
+                self.stops[key].set()
             job = {"kind": kind, "state": "running", "message": "", "error": "", "result": None, **more}
             self.jobs[key] = job
             stop = self.stops[key] = threading.Event()
@@ -428,14 +460,15 @@ class Studio:
         def body() -> None:
             cancel_with(stop)
             try:
-                if not self.heavy.acquire(blocking=False):
+                if not quick and not self.heavy.acquire(blocking=False):
                     job["message"] = "waiting for another job"
                     while not self.heavy.acquire(timeout=0.3):
                         check_cancelled()
                 try:
                     job["result"] = work(lambda m: job.update(message=m))
                 finally:
-                    self.heavy.release()
+                    if not quick:
+                        self.heavy.release()
                 job["state"] = "done"
             except Cancelled:
                 job.update(state="cancelled", error="Stopped")
@@ -543,6 +576,26 @@ class Studio:
             project["seen"] = {job["run"]: len(rows)}
             self.save(project)
 
+    def streamer(self, pid: str, parts: Iterable[Iterable[float]], ratio: str, about: str) -> str:
+        """Find the streamer in these parts, beside whatever else is going on.
+
+        The answer stays with the project, under the words by which the page knows what it was about.
+        """
+        project, key = self.load(pid), f"{pid}+faces"
+        chosen = [(float(a), float(b)) for a, b in parts]
+
+        def work(log: Callable[[str], None]) -> dict[str, Any]:
+            video = Path(project["video"])
+            looks = faces.looks(video, probe(video), chosen, ratio, log)
+            with self.lock:
+                now = self.load(pid)
+                now["found"] = dict([*now.get("found", {}).items(), (about, looks)][-12:])  # the other moments too
+                self.save(now)
+            return {about: looks}
+
+        self.start(key, "faces", work, quick=True)
+        return key
+
     def preview(self, pid: str) -> None:
         """Make a copy the browser can play, for formats it can't, such as MKV or ProRes."""
         project, folder = self.load(pid), self.folder(pid)
@@ -563,7 +616,7 @@ class Studio:
 
     def export(self, pid: str, base: dict[str, int] | None = None, by: str = "") -> None:
         project, folder = self.load(pid), self.folder(pid)
-        _check(project, base, by, (k for k in EDITABLE if k not in ("numbered", "language", "ideas")))
+        _check(project, base, by, (k for k in EDITABLE if k not in ASIDE))
         ratios = list(dict.fromkeys(resolve(f) for f in project["formats"]))
         if not ratios:
             raise SplitclipError("Choose at least one platform")
@@ -662,7 +715,8 @@ class Studio:
             size = Path(p["video"]).stat().st_size / 1e6 if Path(p["video"]).is_file() else 0
             lines.append(
                 f"video {Path(p['video']).suffix}, {p['width']}x{p['height']}, {p['duration']:.0f} s, {size:.0f} MB, "
-                f"sound {'yes' if p['has_audio'] else 'no'}, {len(p['cues'])} lines, {len(p['segments'])} parts, "
+                f"sound {'yes' if p['has_audio'] else 'no'}, {len(p['cues'])} lines, "
+                f"{1 + sum(not _meet(*two) for two in pairwise(p['segments']))} parts, "
                 f"{p['layout']}, {' '.join(p['formats'])}"
             )
         lines += ["On screen: " + self.scrub(text) for text in seen]
@@ -846,7 +900,7 @@ class Handler(BaseHTTPRequestHandler):
                     "version": __version__, "projects": studio.projects(), "tools": tools,
                     "platforms": PLATFORMS, "sizes": SIZES, "home": str(studio.root), "model": speech.ready(),
                     "lacks": fonts.undrawable(), "app": bool(os.environ.get(APP_ENV)), "again": start_again(),
-                    "icon": icon.found(studio.root),
+                    "icon": icon.found(studio.root), "faces": faces.ready(),
                     "free": shutil.disk_usage(studio.root if studio.root.exists() else Path.home()).free,
                 }
             )  # fmt: skip
@@ -905,6 +959,8 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "transcribe":
                 parts, mirror = data.get("parts") or [], MIRROR if data.get("mirror") else ""
                 return self._json(studio.transcribe(pid, str(data.get("language") or "auto"), parts, by, mirror, base))
+            elif action == "faces":
+                return self._json({"job": studio.streamer(pid, data["parts"], str(data["ratio"]), str(data["about"]))})
             elif action == "preview":
                 studio.preview(pid)
             elif action == "export":

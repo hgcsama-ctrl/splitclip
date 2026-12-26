@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .spec import Spec
+from .spec import FPS, Spec
 
 # WebVTT may leave out the hours.
 _ONE = r"(?:(\d+):)?(\d+):(\d+)[,.](\d{1,3})"
@@ -78,12 +78,19 @@ def speaker_prefix(speaker: str, text: str) -> str:
 
 
 def from_spec(spec: Spec) -> list[Cue]:
-    cues, offset = [], 0.0
-    for shot in spec.shots:
+    cues: list[Cue] = []
+    offset = 0.0
+    for before, shot in zip([None, *spec.shots], spec.shots, strict=False):
+        goes_on = before and before.src == shot.src and abs(before.start + before.duration - shot.start) < 1 / FPS
+        last = cues[-1] if cues and goes_on else None
         for s in shot.subs:
             lines = [speaker_prefix(s.speaker, s.text) + s.text]
             if s.translation:
                 lines.append(s.translation)
-            cues.append(Cue(offset + s.start, offset + min(s.end, shot.duration), tuple(lines)))
+            cue = Cue(offset + s.start, offset + min(s.end, shot.duration), tuple(lines))
+            if last and last.lines == cue.lines and cue.start - last.end < 1 / FPS:  # only the boxes change there
+                cue = Cue(cues.pop().start, cue.end, cue.lines)
+            cues.append(cue)
+            last = None
         offset += shot.duration
     return cues

@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -31,6 +32,7 @@ from splitclip.app import (
     build_spec,
     serve,
 )  # fmt: skip
+from splitclip.demo import CAM_BOX
 from splitclip.errors import Conflict, SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
@@ -63,6 +65,18 @@ def test_a_line_inside_another_is_not_lost():
     cues = [{"start": 0.0, "end": 5.0, "text": "long"}, {"start": 1.0, "end": 3.0, "text": "inside"}]
     spec = parse_spec(build_spec(PROJECT | {"cues": cues, "segments": [{"start": 0, "end": 5}]}))
     assert [(s.start, s.end, s.text) for s in spec.shots[0].subs] == [(0, 1, "long"), (1, 3, "inside")]
+
+
+def test_a_line_goes_on_where_only_the_boxes_change():
+    cues = [{"start": 1.0, "end": 5.2, "text": "over it"}, {"start": 6.0, "end": 7.0, "text": "next"}]
+    parts = [{"start": 0.0, "end": 5.0}, {"start": 5.0, "end": 8.0, "layout": "split"}]
+
+    def lines(*parts):
+        project = PROJECT | {"cam_crop": [0, 0, 64, 64], "scr_crop": [9, 9, 64, 64], "cues": cues, "segments": parts}
+        return [[(s.start, s.end, s.text) for s in shot.subs] for shot in parse_spec(build_spec(project)).shots]
+
+    assert lines(*parts) == [[(1, 5, "over it")], [(0, 0.2, "over it"), (1, 2, "next")]]
+    assert lines(parts[0], parts[1] | {"start": 5.01}) == [[(1, 5, "over it")], [(0.99, 1.99, "next")]]  # a flash
 
 
 def test_translation_can_be_the_main_line():
@@ -681,6 +695,108 @@ def test_only_the_chosen_part_is_listened_to(client, talk, listener):
     saved = client.json(talk)
     assert [c["start"] for c in saved["cues"]] == [float(i) for i in range(100)]
     assert saved["heard"] == [[0.0, 100.0]]
+
+
+class Finder:
+    """A stand-in for faces.looks that waits until it is told to go on."""
+
+    def __init__(self):
+        self.go, self.asked = threading.Semaphore(0), []
+
+    def __call__(self, video, info, parts, ratio, log):
+        self.asked.append((parts, ratio))
+        log("looking for the face 40%")
+        while not self.go.acquire(timeout=0.02):
+            media.check_cancelled()
+        media.check_cancelled()
+        return [{"start": a, "end": b, "layout": "fit"} for a, b in parts]
+
+
+@pytest.fixture
+def finder(monkeypatch):
+    finder = Finder()
+    monkeypatch.setattr("splitclip.faces.looks", finder)
+    monkeypatch.setattr("splitclip.app.probe", lambda _: None)
+    return finder
+
+
+def test_the_streamer_is_found_beside_other_work(client, talk, listener, finder):
+    client.json(f"{talk}/transcribe", {})  # goes on all the time, and holds the lock for heavy work
+    revs = client.json(talk).get("revs")
+    ask = {"parts": [[1, 2.5]], "ratio": "9:16", "about": "first"}
+    assert client.json(f"{talk}/faces", ask) == {"job": "talk+faces"}
+    until(lambda: client.json("/api/job/talk%2Bfaces")["message"] == "looking for the face 40%")
+    finder.go.release()
+    looks = [{"start": 1.0, "end": 2.5, "layout": "fit"}]
+    assert client.finish("talk%2Bfaces") == {"first": looks}
+    assert client.json("/api/job/talk")["state"] == "running"
+    saved = client.json(talk)
+    assert (saved["found"], saved.get("revs")) == ({"first": looks}, revs)  # it is no change that a tab has to know
+    listener.go.release(99)
+    client.finish("talk")
+    assert client.json(talk)["found"] == {"first": looks}
+
+
+def test_only_the_last_question_about_the_streamer_counts(client, talk, finder):
+    for n in range(3):
+        client.json(f"{talk}/faces", {"parts": [[n, n + 1]], "ratio": "3:4", "about": f"question {n}"})
+        until(lambda n=n: len(finder.asked) == n + 1)
+    finder.go.release(3)
+    assert [*client.finish("talk%2Bfaces")] == ["question 2"] and [*client.json(talk)["found"]] == ["question 2"]
+    finder.go.release(99)
+    for n in range(20):  # the answers for other moments stay, but not for ever
+        client.json(f"{talk}/faces", {"parts": [[n, n + 1]], "ratio": "3:4", "about": str(n)})
+        client.finish("talk%2Bfaces")
+    assert [*client.json(talk)["found"]] == [str(n) for n in range(8, 20)]
+
+
+def test_a_project_can_be_deleted_while_it_looks_for_the_streamer(client, talk, finder):
+    client.json(f"{talk}/faces", {"parts": [[1, 2]], "ratio": "9:16", "about": "x"})
+    until(lambda: finder.asked)
+    client.json(f"{talk}/delete", {})
+    assert client.json("/api/job/talk%2Bfaces")["state"] == "cancelled"
+    assert not (client.server.studio.root / "talk").exists()
+
+
+def test_a_search_that_fails_is_only_in_the_report(client, talk, monkeypatch):
+    def looks(*_):
+        raise RuntimeError("no such model")
+
+    monkeypatch.setattr("splitclip.faces.looks", looks)
+    monkeypatch.setattr("splitclip.app.probe", lambda _: None)
+    client.json(f"{talk}/faces", {"parts": [[1, 2]], "ratio": "9:16", "about": "x"})
+    until(lambda: client.json("/api/job/talk%2Bfaces")["state"] == "failed")
+    assert "no such model" in client.json("/api/report", {})["text"]
+    assert "found" not in client.json(talk)
+    client.json(f"{talk}/save", {"layout": "crop"})  # the project works as before
+
+
+def test_boxes_from_before_the_streamer_was_found_are_left_alone(client, talk):
+    studio, size = client.server.studio, {"width": 1920, "height": 1080}
+    first = {"cam_crop": [0, 720, 480, 360], "scr_crop": [480, 0, 1440, 1080], "pic_crop": [420, 0, 1080, 1080]}
+    old = studio.load("talk") | size | first | {"layout": "fit"}
+
+    def opened(**changes):
+        (studio.root / "talk" / "project.json").write_text(json.dumps(old | changes), encoding="utf-8")
+        project = studio.load("talk")
+        return project.get("boxed"), project.get("chosen")
+
+    assert opened() == (None, None)
+    assert opened(layout="split") == (None, True)  # only a picture was chosen
+    assert opened(layout="split", cam_crop=[0, 700, 480, 360]) == ("own", True)
+    assert opened(segments=[{"start": 0, "end": 5}, {"start": 5, "end": 9, "look": 1, "layout": "crop"}])[0] == "own"
+    assert opened(cam_crop=[0, 700, 480, 360], boxed="9:16 [[0,9]]") == ("9:16 [[0,9]]", None)  # from this version
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.parametrize("ready", [True, False])
+def test_the_sample_shows_the_trick_where_it_works(client, demo_dir, monkeypatch, ready):
+    monkeypatch.setattr("splitclip.faces.ready", lambda: ready)
+    monkeypatch.setattr("splitclip.demo.write_demo", lambda to: shutil.copytree(demo_dir, to, dirs_exist_ok=True))
+    assert client.json("/api/state")["faces"] is ready
+    project = client.json(f"/api/project/{client.json('/api/open', {'demo': True})['id']}")
+    assert (project["layout"], project.get("boxed")) == (("fit", None) if ready else ("split", "own"))
+    assert (project["cam_crop"] == list(CAM_BOX)) != ready
 
 
 def test_a_second_start_opens_the_editor_that_is_running(tmp_path, monkeypatch):

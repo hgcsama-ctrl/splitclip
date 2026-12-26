@@ -142,6 +142,7 @@ ol.how{margin:0;padding-left:1.4em;display:grid;gap:5px}
 .choices label:has(:checked){border-color:var(--accent);background:var(--soft)}.choices label:has(:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
 .choices input{position:absolute;top:10px;left:10px}.choices canvas{height:128px;border-radius:8px;background:#000;max-width:100%}
 ::placeholder{color:var(--dim);opacity:1}#formats{grid-template-columns:repeat(4,minmax(0,1fr))}#layouts{grid-template-columns:repeat(3,minmax(0,1fr))}#peekbox{display:grid;gap:8px}#peeks{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}#peeks button{padding:4px;flex-direction:column;gap:2px;min-height:0;border-radius:10px;min-width:0}#peeks canvas{width:100%;max-height:150px;object-fit:contain;border-radius:5px;background:#000}#peeks small{font-size:12px;color:var(--dim)}#peeks [aria-pressed=true]{border-color:var(--accent);background:var(--soft)}#lookbox{display:grid;gap:10px;margin-top:8px}
+.tag{background:var(--soft);color:var(--accent);border-radius:7px;padding:1px 7px;font-size:13px;margin-left:6px}
 .shape{height:44px;display:grid;place-items:center}.shape i{display:block;border:3px solid currentColor;border-radius:5px}
 #corners{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#corners button{width:58px;min-height:40px;padding:4px;position:relative}
 #corners button::before{content:'';position:absolute;inset:6px 9px;border:1.5px solid var(--dim);border-radius:4px}#corners button::after{content:'';position:absolute;width:15px;height:11px;background:var(--face);border-radius:2px}
@@ -247,11 +248,11 @@ dialog .choices{grid-template-columns:repeat(3,minmax(0,1fr))}dialog .choices la
         <h2 tabindex="-1" data-t="s3"></h2>
         <div id="same" class="hero side" hidden><p></p><button class="main" data-t="same"></button></div>
         <div class="choices" id="formats" role="radiogroup"></div><label class="row dim"><input id="several" type="checkbox"><span data-t="several"></span></label>
-        <h2 id="layouthead" data-t="s3b" style="margin-top:8px"></h2>
+        <div class="row" style="margin-top:8px"><h2 id="layouthead" data-t="s3b"></h2><span id="aiming" class="dim time" role="status"></span></div>
         <p id="wideonly"></p>
         <div class="choices" id="layouts" role="radiogroup"></div>
         <p class="status" id="onlyhere" data-t="onlyhere" hidden></p>
-        <div id="boxhelp" class="hero"><div class="row" id="cornerrow"><b data-t="boxhead"></b><div id="corners"></div></div><p id="boxtext"></p></div>
+        <div id="boxhelp" class="hero"><button id="findface"></button><div class="row" id="cornerrow"><b data-t="boxhead"></b><div id="corners"></div></div><p id="boxtext"></p></div>
         <div id="peekbox" hidden><p class="dim" data-t="peekhelp"></p><div id="peeks"></div><div class="row"><button id="newbox" class="small" data-t="newbox"></button><button id="samebox" class="small" data-t="samebox"></button></div></div>
         <div id="lookbox"><h2 data-t="looks"></h2><div class="row"><span data-t="sizes"></span><div id="sizes" class="tabs"></div></div><div class="choices" id="looks"></div></div>
       </div>
@@ -290,12 +291,14 @@ en:{title:'Turn a long video into a short clip',subtitle:'Four small steps, all 
 linkok:'Only use videos you own or have permission to use.',linkno:'Links need one more package. Close splitclip and run:',
 brand:'splitclip',guide:'First time? See how it works',guideagain:'How it works',
 same:'Same as last time',samelook:x=>`Last time: ${x}`,letters:x=>`${x.toLowerCase()} letters`,sameboxes:'boxes in the same place',
+aim:'Find the streamer',aimed:'Done for you: the streamer on top, the screen below.',aimedcrop:'Done for you: the box is around the streamer.',aimedhelp:'These boxes were set for you. To change one, just drag it on the video.',follows:'These boxes were set for you. The camera window changes during this clip, and they change with it. Dragging one only changes the part you see right now.',
+nobody:'No streamer was found in this part. Please drag the boxes yourself.',nowindow:'The streamer fills the whole picture here. “One part of the picture” above fits better.',aimfail:'That did not work this time, and the boxes are as they were. You can drag them yourself.',suggested:'Suggested',cropwhy:'one person fills the picture here',
 icongo:'Put an icon on the Desktop for next time',iconwait:'Making the icon… If your Mac asks about the Desktop, choose “Allow”.',iconmade:x=>`Done. Next time, just double-click “${x}” on your Desktop. Leave the Terminal open for now.`,losticon:x=>`splitclip has stopped, so what you change on this page now is not saved. To carry on, double-click the icon “${x}”. A new page opens, and your project is on it.`,
 n1:'Pick the part',n2:'Fix the subtitles',n3:'Choose the look',n4:'Make the video',steps:'Steps',next:'Next: ',back:'Back',sum:s=>`Your clip: ${s} s`,sumlong:'a bit long for a short clip',
 s1:'Which part do you want to keep?',starthead:'Let the computer listen first',startabout:'It writes down what is said. Then you pick by reading, or let an AI pick for you.',listen:'Start listening',parthead:'Subtitles for the part you picked',partabout:s=>`${s} seconds of your part have no subtitles yet. Listening to just that is quick.`,listenpart:'Write them now',listenall:'Listen to the whole video instead',listenrest:'Listen to the rest too',partly:x=>`There are subtitles for ${x} so far.`,takes:(long,time)=>`The video is ${long} long.${time?` Listening takes about ${time}.`:''} Lines appear as they are written, so you don’t have to wait for the end.`,mins:s=>s<90?`${Math.max(10,Math.round(s/10)*10)} seconds`:`${Math.round(s/60)} minutes`,heardsofar:n=>`Stopped. The ${n} lines written so far are here, and you can go on later.`,mirror:'Try the mirror site',firsttime:'The first time it downloads a speech model (about 500 MB, only once).',spoken:'Spoken language',auto:'Detect it for me',
 meanwhile:'No need to wait: lines appear as they are written, and you can already pick the part on the left.',or:'or do it by hand',manual:'Watch and mark the part yourself',how1:'Play the video on the left.',how2:'At the good bit, press “Start here”.',how3:'When it is over, press “End here”.',
 nospeech:'To write subtitles by itself, splitclip needs one more package. Close it and run:',nosound:'This video has no sound, so there is nothing to listen to. Mark the part by hand on the left. You can add subtitles in the next step.',nosound2:'This video has no sound. You can type subtitles yourself or load a subtitle file, both below.',s2none:'No subtitles yet',
-aihead:'Let an AI pick the best part',aiabout:'Send the text to an AI you use, bring its answer back, and the part is set for you.',aigo:'Pick for me',picklines:'Or pick by reading',find:'Search the text',pickhint0:s=>`For now, the first ${s} seconds are selected. Click a line to hear it. At the good bit, press “Start with this line” and “End with this line”.`,pickhint:'Yellow lines stay in the clip. Untick a line to cut it out. Click one to start or end there, or to play it first.',
+aihead:'Let an AI pick the best part',aigo:'Pick for me',picklines:'Or pick by reading',find:'Search the text',pickhint0:s=>`For now, the first ${s} seconds are selected. Click a line to hear it. At the good bit, press “Start with this line” and “End with this line”.`,pickhint:'Yellow lines stay in the clip. Untick a line to cut it out. Click one to start or end there, or to play it first.',
 fromhere:'Start with this line',tohere:'End with this line',hook:'Play this line first',keepline:'Keep this line',
 toggle:'Play or pause',setin:'Start here',setout:'End here',playclip:'Play the clip',cutout:'Cut out a bit here',addseg:'+ Add another part',first:'Start',last:'End',sec:'s',remove:'Delete',earlier:'half a second earlier',later:'half a second later',up:'Play this part earlier',
 hint0:'For now, the start of the video is selected. Drag the blue handles to change it.',hint1:'Start is set. Play on, and press “End here” where it should stop.',hint2:'Drag the blue handles to make it longer or shorter.',overlap:'Two parts overlap: that bit plays twice.',hookhint:'Part 1 plays first, and again in its old place. To hear it only once, untick that line on the right.',zoom:'Zoom',partn:n=>`Part ${n}`,showlines:'Show the lines',movedstart:'The start is here now',movedend:'The end is here now',tooshort:'This part is too short to cut something out of it.',cutbefore:s=>`Everything before it is cut. Your clip: ${s} s`,cutafter:s=>`Everything after it is cut. Your clip: ${s} s`,startset:s=>`Starts with this line. Your clip: ${s} s`,endset:s=>`Ends with this line. Your clip: ${s} s`,onlythis:'Your clip is this line now. Tick more, and they join it.',order:'Parts play from top to bottom.',keys:'Keys: space plays, I and O set start and end, arrows move.',
@@ -303,13 +306,13 @@ s2:'Read the subtitles once',s2help:'Click a time to hear that line. Fix wrong w
 showall:n=>`Show ${n} more outside the clip`,showclip:'Only show the clip',more:'More',addcue:'+ Add a line at this moment',loadsrt:'Load a subtitle file (.srt)',again:'Listen again',replace:'This replaces all subtitles you have now. Continue?',yes:'Continue',no:'Cancel',text:'Subtitle',translation:'Translation',untranslated:'Not translated yet',halve:'Split into two lines',outside:'Not in your clip (times are from the whole video):',color:'Color',normal:'White',gold:'Yellow',red:'Red',hide:'Remove this subtitle',cutline:'Cut this line out of the video',options:'Color, time and more',shown:'Appears',until:'Goes away',sooner:'sooner',later2:'later',hear:'Hear this line',noclip:'No subtitles in the part you picked.',noemoji:'Emoji can’t be shown in the video, so they are left out.',
 s3:'Where will you post it?',sh916:'Tall',sh34:'RedNote',sh11:'Square',sh169:'Wide',several:'I need more than one shape',oneshape:'Keep at least one shape.',s3b:'How should the picture be placed?',fit:'The whole picture',split:'Face on top, screen below',crop:'One part of the picture',cropfor:'one person or one corner, shown large',fitblack:'black above and below',splitfor:'for streams and screen recordings',wideonly:'Wide videos show the whole picture. Nothing to choose here.',widetoo:'The wide video always shows the whole picture.',
 boxhead:'Where is the face in your video?',onlyhere:'The picture changes during this clip. What you choose here is only for the part you see right now.',boxhelp:'Then drag the boxes on the video: pink around the face, blue around the screen. People will see exactly what is inside.',boxhelp2:'Drag the green box around the part to keep. People will see exactly what is inside.',peekhelp:'Six moments of your clip. If one looks wrong, click it. If the picture changes there, press this button and move the boxes:',newbox:'Use other boxes from here on',samebox:'Same boxes as before',boxstart:'The boxes start here already. Just drag them.',boxend:'This is the end of the clip. First click the picture where the change begins.',newboxed:'From here on, the boxes are new ones. Drag them where you want them.',tl:'Top left',tr:'Top right',bl:'Bottom left',br:'Bottom right',cam:'Face',scr:'Screen',pic:'Keep this',sourceview:'Your video',resultview:'How your clip will look',finalview:'Your finished video',aititle2:'Let an AI translate the subtitles',
-s4:'Watch it once, then make the video',making:'Making your video',made:'Done!',madetoast:'Your video is ready. It is in step 4.',makeit:'Make it now',ascover:'Use this picture as the cover',coverset:'This is the cover now. It is a picture of its own: save it too, and add it when you post the video.',waitwords:'Still writing down what is said. The video starts right after that.',nowait:'Don’t wait, make it without subtitles',nowait2:'Don’t wait, use the subtitles I have',askfirst:'The subtitles are written. One question before the video is made:',stillwriting:'Still being written down…',question:'Question',remake:'Make it again',old:'Your changes are in. Press “Make it again” to get the new version.',showold:'I still need the version before',take:n=>`-v${n}`,cover:'Cover',savecover:'Save the cover',coverhint:'The cover shows the first words. You can choose another picture when the video is done.',download:'Save to my computer',saving:n=>`Your browser is saving “${n}”.`,reveal:'Open its folder',srt:'Subtitle file',other:'Other files',passed:'File checked, all fine.',liked:'If it helped you,',star:'a star on GitHub helps others find it',another:'Want another clip from this video? Save this one first, then go back to step 1. The next one replaces it.',
+s4:'Watch it once, then make the video',making:'Making your video',made:'Done!',madetoast:'Your video is ready. It is in step 4.',makeit:'Make it now',ascover:'Use this picture as the cover',coverset:'This is the cover now. It is a picture of its own: save it too, and add it when you post the video.',waitwords:'Still writing down what is said. The video starts right after that.',nowait:'Don’t wait, make it without subtitles',nowait2:'Don’t wait, use the subtitles I have',askfirst:'The subtitles are written. One question before the video is made:',stillwriting:'Still being written down…',question:'Question',remake:'Make it again',old:'Your changes are in. Press “Make it again” to get the new version.',showold:'I still need the version before',take:n=>`-v${n}`,cover:'Cover',savecover:'Save the cover',coverhint:'The cover shows the first words. You can choose another picture when the video is done.',download:'Save to my computer',saving:n=>`Your browser is saving “${n}”.`,reveal:'Open its folder',srt:'Subtitle file',other:'Other files',passed:'File checked, all fine.',liked:'If it helped you,',star:'a star on GitHub helps others find it',
 rlen:'Length',rsubs:'Subtitles',rlook:'Picture',change:'Change',rdefault:'You have not picked a part yet, so this is the start of the video.',rlong:'Longer than 90 seconds: long for a short clip.',rlines:n=>`${n} line${n>1?'s':''}`,rtwo:'with translation',rnone:'None',rforeign:'Not translated.',rcut:'A sentence is cut off at the edge.',rtoolong:'A subtitle is too long for the screen.',fixcut:'Include the whole sentence',
 asknosubs:'There are no subtitles yet. Many people watch without sound. Add them first?',addsubs:'Add subtitles',without:'Make it without',askforeign:'The subtitles have no English translation yet. Add one first?',addtr:'Translate first',without2:'Make it as it is',
 undo:'Undo',redo:'Redo',undone:'Undone: ',redone:'Redone: ',stop:'Stop',stoplisten:'Stop listening',getready:'Getting ready…',hearing:'Writing down what is said… A short video takes under a minute.',getmodel:'Downloading the speech model (about 500 MB, only once)…',stopped:'Stopped.',all:'Show all projects',where:'Where are my files?',del:'Delete',delask:'Delete this project, with its copy of the video and its finished clips? This can’t be undone.',timeline:'Timeline',zoomin:'Zoom in',zoomout:'Zoom out',copycmd:'Copy',
-did:{start:'start changed',end:'end changed',add:'part added',cutout:'cut out a bit',remove:'part deleted',drop:'line cut out',take:'line added',ai:'AI answer used',text:'words changed',time:'subtitle time changed',color:'color changed',hide:'subtitle removed',line:'line added',box:'box moved',newbox:'other boxes from here on',samebox:'same boxes again',layout:'picture changed',shape:'shape changed',look:'subtitle look changed',size:'letter size changed',halve:'line split in two',listen:'subtitles made',srt:'subtitle file loaded',order:'order changed',hook:'line moved to the start',same:'look from last time used'},
+did:{start:'start changed',end:'end changed',add:'part added',cutout:'cut out a bit',remove:'part deleted',drop:'line cut out',take:'line added',ai:'AI answer used',text:'words changed',time:'subtitle time changed',color:'color changed',hide:'subtitle removed',line:'line added',box:'box moved',newbox:'other boxes from here on',samebox:'same boxes again',layout:'picture changed',shape:'shape changed',look:'subtitle look changed',size:'letter size changed',halve:'line split in two',listen:'subtitles made',srt:'subtitle file loaded',order:'order changed',hook:'line moved to the start',same:'look from last time used',auto:'boxes set for you'},
 nospaceapp:'Not enough free disk space for this video. Free some space and choose it again.',nospace:'Not enough free disk space to copy this video. Start with its path instead: ',nosave:'Your last changes are not saved: ',reload:'Reload',leave:'Leave',leavelost:'This project was changed in another tab, so your last change here can’t be saved. Leave without it?',leavefull:x=>`Your last change can’t be saved: ${x}\nLeave without it?`,space:(all,free)=>`These projects take up ${all}. ${free} are still free on the disk.`,gone:'The video was moved or deleted. Put it back, or start a new project: ',editing:'To open another video, press “New video” first.',nofont:'No font for Chinese was found, so making videos would fail. On Linux:',noroom:'No room for another line here.',badtime:'Write a time like 1:23.5',keepone:'This is the only line in the clip, so it stays.',cuthere:'First click a spot between the two blue handles.',norest:'There is no room for another part after this one.',newpart:'The old part was replaced',dropped:'Line cut out, together with its picture',droppedonce:'Cut out of the story. It still plays at the very start.',hooked:'This line now plays first',hookalready:'This line already plays first.',cutdone:s=>`Cut out ${s} s. Drag the blue handles beside the gap to cut more or less.`,endafter:x=>`The end has to come after the start (${x}).`,startbefore:x=>`The start has to come before the end (${x}).`,beyond:x=>`The video is only ${x} long.`,cornerok:'It is in this corner already. Drag the pink box to adjust it.',boxkeys:'Drag it, or use the arrow keys. Shift and arrows change its size.',tightbefore:'It can’t start any sooner: the line before needs that moment.',tightafter:'It can’t stay any longer: the next line needs that moment.',tightself:'Any shorter, and nobody could read it.',
-aifind:'Pick the best part',aifindhelp:'and translate it, if you like',aikeep:'Only translate',aikeephelp:'The part you picked stays as it is',aifix:'Correct misheard words',aifixhelp:'Only the wrong lines change',aititle3:'Let an AI correct the subtitles',fixhead:'Any misheard words?',fixabout:'An AI can correct them all at once. You only copy and paste.',fixgo:'Correct them for me',fixagain:'Correct misheard words',wasline:x=>`It was: ${x}`,takeback:'Put it back',toolong:'The video is too long for one message. Send this part first:',aipartial:'Still listening: only the lines written so far go to the AI. If you wait for the end, it can choose from everything.',foundfix:n=>`${n} corrected line${n>1?'s':''}`,foundtitle:'a title',titlehead:'A title for your post, from the AI:',titlecopied:'Title copied',allright:'The AI found nothing to correct.',offnumbers:(a,b)=>`The numbers don’t fit: the part is lines ${a}, but the answer is for lines ${b}. The answer’s text was left out. Ask the AI to use your numbers.`,askagain:'Copy a message for that',againprompt:x=>`The line numbers are wrong. Please write your answer again with the numbers I gave you: only lines ${x}, one per line, exactly like: ${x.split('–')[0]}| text`,ai0:'Translate into',notranslation:'No translation',ai1:'Click an AI you use. The message is copied for you: just paste it there and send it.',copy:'Only copy, I’ll open it myself',copied:'Copied. Now paste it into the AI chat.',aiprivacy:'Only the subtitles are in the message, not your video. An account there may be needed.',ai2:'Copy the AI’s whole answer and bring it here:',pasteit:'Paste the answer',nopaste:'Your browser did not allow that. Click into the box and press Ctrl+V or ⌘V.',apply:'Use this answer',cancel:'Close',empty:'Nothing here yet.',isprompt:'This is the message for the AI. Send it to the AI first, then bring back what it answers.',nofix:'I can’t find corrected lines in this text. Copy the whole answer, including the numbers.',nothing:'I can’t find a translation or a part in this text. Copy the whole answer, including the numbers.',wrongcount:(a,b)=>`The answer goes up to line ${a}, but there are only ${b} subtitles. Was it made for another video?`,foundcut:x=>`part ${x}`,foundlines:n=>`${n} translated line${n>1?'s':''}`,foundnone:'but no translation. Copy the whole answer if there was one.',nocut:'The AI’s part can’t be used: it is not clear, or lies outside this video. Ask it again for a line like CUT 12-31, with the numbers of the first and the last line',found:'Found: ',applied:(n,c,k)=>[c?'The AI picked a part':'',n?`${n} lines translated`:'',k?`${k} line${k>1?'s':''} corrected`:''].filter(Boolean).join(', ')+'.',
+aifindhelp:'and translate it, if you like',aikeep:'Only translate',aikeephelp:'The part you picked stays as it is',aifix:'Correct misheard words',aifixhelp:'Only the wrong lines change',aititle3:'Let an AI correct the subtitles',fixhead:'Any misheard words?',fixabout:'An AI can correct them all at once. You only copy and paste.',fixgo:'Correct them for me',fixagain:'Correct misheard words',wasline:x=>`It was: ${x}`,takeback:'Put it back',toolong:'The video is too long for one message. Send this part first:',aipartial:'Still listening: only the lines written so far go to the AI. If you wait for the end, it can choose from everything.',foundfix:n=>`${n} corrected line${n>1?'s':''}`,titlehead:'A title for your post, from the AI:',titlecopied:'Title copied',allright:'The AI found nothing to correct.',offnumbers:(a,b)=>`The numbers don’t fit: the part is lines ${a}, but the answer is for lines ${b}. The answer’s text was left out. Ask the AI to use your numbers.`,askagain:'Copy a message for that',againprompt:x=>`The line numbers are wrong. Please write your answer again with the numbers I gave you: only lines ${x}, one per line, exactly like: ${x.split('–')[0]}| text`,ai0:'Translate into',notranslation:'No translation',ai1:'Click an AI you use. The message is copied for you: just paste it there and send it.',copy:'Only copy, I’ll open it myself',copied:'Copied. Now paste it into the AI chat.',aiprivacy:'Only the subtitles are in the message, not your video. An account there may be needed.',ai2:'Copy the AI’s whole answer and bring it here:',pasteit:'Paste the answer',nopaste:'Your browser did not allow that. Click into the box and press Ctrl+V or ⌘V.',apply:'Use this answer',cancel:'Close',empty:'Nothing here yet.',isprompt:'This is the message for the AI. Send it to the AI first, then bring back what it answers.',nofix:'I can’t find corrected lines in this text. Copy the whole answer, including the numbers.',nothing:'I can’t find a translation or a part in this text. Copy the whole answer, including the numbers.',wrongcount:(a,b)=>`The answer goes up to line ${a}, but there are only ${b} subtitles. Was it made for another video?`,foundlines:n=>`${n} translated line${n>1?'s':''}`,foundnone:'but no translation. Copy the whole answer if there was one.',nocut:'The AI’s part can’t be used: it is not clear, or lies outside this video. Ask it again for a line like CUT 12-31, with the numbers of the first and the last line',found:'Found: ',applied:(n,c,k)=>[c?'The AI picked a part':'',n?`${n} lines translated`:'',k?`${k} line${k>1?'s':''} corrected`:''].filter(Boolean).join(', ')+'.',
 aiabout2:'Send the text to an AI you use and bring its answer back. It suggests a few moments, and you choose.',aifind2:'Pick the best moments',ideashead:'Moments the AI picked',ideasmore:'Ask for more',pickone:n=>n>1?`The AI found ${n} moments. Which one do you want?`:'The AI picked this moment',usethis:'Use this one',repaste:'Paste another answer',foundideas:n=>`${n} moment${n>1?'s':''}`,badideas:n=>`${n} more had wrong numbers and ${n>1?'were':'was'} left out.`,ideaat:(s,at)=>`${s} s, starts at ${at}`,idea:'another moment chosen',ideadone:'made',ideaback:'Back to the ends the AI chose',
 nextidea:'The AI liked this one too:',makenext:'Make this one next',kept:'This is the next one. The clip you just made stays in step 4.',another2:'Want another clip from this video? Go back to step 1 and pick another part. This one stays.',others:'Also made from this video:',nth:n=>`-clip-${n}`,nthclip:n=>`Clip ${n}`,saveshape:x=>`Save (${x})`,
 working:'Working…',left:s=>s>90?`about ${Math.round(s/60)} minutes left`:`about ${Math.max(5,Math.ceil(s/5)*5)} seconds left`,heard:n=>`Done: ${n} subtitles written.`,nothingsaid:'No speech was found.',preview:'Your browser can’t play this format. Making a copy it can play…',lost:'splitclip has stopped.',lostcmd:'splitclip has stopped, so what you change on this page now is not saved. To carry on, type this into the terminal. A new page opens, and your project is on it:',lostapp:'splitclip has stopped. Go back to its folder and double-click the .bat file again.',stuck:'Stuck?',tellus:'Stuck? Tell the author',stuckhead:'Where did you get stuck?',stuckhelp:'Copy this text and send it with a word about what happened. A screenshot helps too.',stucksafe:'Only the version, your system and the last error are in it: no video, no subtitles, no file names. Read it first and delete what you like. Nothing is sent by itself.',reportcopy:'Copy',reportgithub:'Copy and open GitHub',reportvideo:'Copy and open Bilibili comments',reportbyhand:'The browser does not allow copying. The text is selected: press Ctrl+C, or ⌘C on a Mac, and paste it there.',reportcopied:'Copied. Paste it there and add what happened.',reportask:'(Where did you get stuck? Write it here.)',close:'Close',newer:'Look for a new version',update:'To update: ',updateapp:'download the new zip and unzip it to a new folder. Your projects stay.',cleanhead:'Want to go on editing in another program?',cleango:'Continue in CapCut or another editor',cleandone:'It is ready, and the folder is open',clean1:'Start a new project in the desktop version of CapCut, Premiere or another editor, and drag in the video that ends in .clean.mp4. It has your cuts, but no subtitles in the picture.',clean2:'Import the subtitle file that ends in .main.srt. With two languages, the smaller line is in .second.srt: import it the same way.',clean3:'Give the subtitles any look you want. Leave the finished video out: its picture already has subtitles.',cleanopen:'Open the folder',uploading:'Opening'},
@@ -317,12 +320,14 @@ zh:{title:'把长视频剪成短视频',subtitle:'一共四小步，全在你自
 linkok:'请只使用自己的或已获授权的视频。',linkno:'打开链接还需要装一个组件。先关掉一剪，再运行：',
 brand:'一剪 splitclip',guide:'第一次用？先看个演示，不到两分钟',guideagain:'看演示视频',
 same:'和上次一样',samelook:x=>`上次是这样：${x}`,letters:x=>x+'字',sameboxes:'框的位置也一样',
+aim:'自动框出主播',aimed:'帮你框好了：主播在上，屏幕在下。',aimedcrop:'帮你把主播框好了。',aimedhelp:'框已经自动放好了，一般不用动。想改，直接拖视频上的框。',follows:'框已经自动放好了。主播的小窗中途变过，框也会跟着变。想改就拖框，只改现在看到的这一段。',
+nobody:'这一段里没找到主播。自己拖一下框吧。',nowindow:'这一段是主播占满画面，没有小窗。上面选「只要一部分」更合适。',aimfail:'这次没找成，框还是原来的。自己拖一下也行。',suggested:'推荐',cropwhy:'这一段就主播一个人，放大更好看',
 icongo:'在桌面放个图标，下次双击就能打开',iconwait:'正在放图标…电脑要是问能不能访问「桌面」，点「允许」。',iconmade:x=>`放好了。下次双击桌面上的「${x}」就能打开。这一次先别关终端。`,losticon:x=>`一剪已经停了，现在在这个页面上改的东西不会保存。想接着剪，就双击「${x}」的图标。它会打开新的页面，刚才的项目还在。`,
 n1:'选片段',n2:'改字幕',n3:'选画面',n4:'做成视频',steps:'步骤',next:'下一步：',back:'上一步',sum:s=>`成片 ${s} 秒`,sumlong:'对短视频来说有点长',
 s1:'想留下哪一段？',starthead:'先让电脑听一遍',startabout:'它会把说的话写成文字。之后看着文字挑就行，还能让 AI 替你挑。',listen:'开始听写',parthead:'给你选的这一段配字幕',partabout:s=>`这一段有 ${s} 秒还没有字幕。只听这一点，很快就好。`,listenpart:'给这一段配字幕',listenall:'不，整条视频都听写',listenrest:'把剩下的也听写出来',partly:x=>`现在只有 ${x} 的字幕。`,takes:(long,time)=>`这个视频有 ${long}${time?`，听完大约要 ${time}`:''}。听好一句出来一句，不用等它听完。`,mins:s=>s<90?`${Math.max(10,Math.round(s/10)*10)} 秒`:`${Math.round(s/60)} 分钟`,heardsofar:n=>`已停止。听好的 ${n} 句都留着，随时可以接着听。`,mirror:'换镜像网站再下载',firsttime:'第一次要下载语音模型，约 500 MB，只下载这一次。',spoken:'视频里说的是',auto:'自动识别',
 meanwhile:'不用干等，听好一句出来一句。也可以先在左边看视频、选片段。',or:'或者自己动手',manual:'边看边选',how1:'播放左边的视频。',how2:'到了精彩的地方，点「从这里开始」。',how3:'放完了，点「到这里结束」。',
 nospeech:'想让它自动写字幕，还要装一个组件。先关掉一剪，再运行：',nosound:'这个视频没有声音，没法听写。在左边自己选片段就行，下一步可以加字幕。',nosound2:'这个视频没有声音。可以自己打字幕，或者导入字幕文件，按钮就在下面。',s2none:'还没有字幕',
-aihead:'让 AI 挑最精彩的一段',aiabout:'把文字发给你常用的 AI，再把它的回答贴回来，片段就自动选好了。',aigo:'帮我挑',picklines:'或者看着文字自己挑',find:'搜一句话',pickhint0:s=>`现在先用了开头 ${s} 秒。点一句就能听，找到精彩的地方，点「从这句开始」和「到这句结束」。`,pickhint:'黄色的会留在成片里，取消打勾就剪掉。点一句，可以从它开始、到它结束，或者把它放到最开头。',
+aihead:'让 AI 挑最精彩的一段',aigo:'帮我挑',picklines:'或者看着文字自己挑',find:'搜一句话',pickhint0:s=>`现在先用了开头 ${s} 秒。点一句就能听，找到精彩的地方，点「从这句开始」和「到这句结束」。`,pickhint:'黄色的会留在成片里，取消打勾就剪掉。点一句，可以从它开始、到它结束，或者把它放到最开头。',
 fromhere:'从这句开始',tohere:'到这句结束',hook:'放到最开头',keepline:'留下这句',
 toggle:'播放或暂停',setin:'从这里开始',setout:'到这里结束',playclip:'播放成片',cutout:'剪掉中间一截',addseg:'+ 再加一段',first:'开头',last:'结尾',sec:'秒',remove:'删除',earlier:'提前半秒',later:'推后半秒',up:'把这一段提前播放',
 hint0:'先帮你选了视频开头。拖蓝色把手就能改。',hint1:'开头定好了。继续播放，到该停的地方点「到这里结束」。',hint2:'拖蓝色把手，可以加长或缩短。',overlap:'有两段重叠，重叠的部分会播两遍。',hookhint:'第 1 段先在开头播，到了原来的位置还会再播一次。只想播一次，就在右边取消这句的勾。',zoom:'缩放',partn:n=>`第 ${n} 段`,showlines:'看文字',movedstart:'开头挪到这里了',movedend:'结尾挪到这里了',tooshort:'这一段太短了，剪不出中间一截。',cutbefore:s=>`前面的都剪掉了，成片 ${s} 秒`,cutafter:s=>`后面的都剪掉了，成片 ${s} 秒`,startset:s=>`从这句开始了，成片 ${s} 秒`,endset:s=>`到这句结束了，成片 ${s} 秒`,onlythis:'成片现在就这一句。再勾别的，会接上来。',order:'从上到下，就是播放的顺序。',keys:'快捷键：空格播放，I 定开头，O 定结尾，左右方向键微调。',
@@ -330,21 +335,21 @@ s2:'看一遍字幕，改掉错字',s2help:'点时间能听这一句，错字直
 showall:n=>`显示片段外的 ${n} 句`,showclip:'只看片段里的',more:'更多',addcue:'+ 在当前位置加一句',loadsrt:'导入字幕文件 (.srt)',again:'重新听写',replace:'现在的字幕会全部换掉，继续吗？',yes:'继续',no:'取消',text:'字幕',translation:'译文',untranslated:'还没翻译',halve:'拆成两句',outside:'下面这些不在成片里（时间是原视频的）：',color:'颜色',normal:'白色',gold:'黄色',red:'红色',hide:'不显示这句字幕',cutline:'剪掉这句（视频也剪）',options:'颜色、时间和其他',shown:'出现',until:'消失',sooner:'早一点',later2:'晚一点',hear:'听这一句',noclip:'选中的片段里没有字幕。',noemoji:'表情符号放不进视频，成片里会去掉。',
 s3:'要发到哪里？',sh916:'竖屏',sh34:'小红书',sh11:'方形',sh169:'横屏',several:'我要同时做几种尺寸',oneshape:'至少要留一种尺寸。',s3b:'画面怎么放？',fit:'完整画面',split:'人脸在上，屏幕在下',crop:'只要一部分',cropfor:'把一个人、一块画面放大',fitblack:'上下会有黑边',splitfor:'适合直播、录屏',wideonly:'横屏直接放完整画面，这里不用选。',widetoo:'横屏那条始终放完整画面。',
 boxhead:'视频里，人脸在哪个角？',onlyhere:'这条片子前后用了不同的画面。在这里改，只改现在看到的这一段。',boxhelp:'再拖视频上的框：粉框套住人脸，蓝框套住屏幕。框里是什么，成片里就是什么。',boxhelp2:'拖视频上的绿框，框住要留下的部分。框里是什么，成片里就是什么。',peekhelp:'这是成片的 6 个时刻，哪张不对就点它。如果画面从那里开始变了样，点下面的按钮，再重新拖框：',newbox:'从这里开始，换一个框',samebox:'不换了，和前面一样',boxstart:'框就是从这里开始的，直接拖就行。',boxend:'这里已经是结尾了。先点画面开始变的那一张小图。',newboxed:'从这里往后用新的框，拖到合适的位置吧。',tl:'左上角',tr:'右上角',bl:'左下角',br:'右下角',cam:'人脸',scr:'屏幕',pic:'留下这里',sourceview:'原视频',resultview:'成片长这样',finalview:'做好的视频',aititle2:'让 AI 翻译字幕',
-s4:'最后看一遍，就可以做了',making:'正在做视频',made:'做好了！',madetoast:'视频做好了，在第 4 步里。',makeit:'开始做视频',ascover:'用这一帧当封面',coverset:'封面换好了。它是单独一张图，记得也保存，发视频时另外上传。',waitwords:'还在把听到的话写成字，写完马上开始做视频。',nowait:'不等了，不要字幕直接做',nowait2:'不等了，用现在的字幕做',askfirst:'字幕写好了。做视频前还要问你一句：',stillwriting:'还在听写，写好就会放进来…',question:'提问',remake:'重新做一遍',old:'你的改动都在。点「重新做一遍」，做出来就是新的。',showold:'我还要上一版',take:n=>`-第${n}版`,cover:'封面',savecover:'保存封面',coverhint:'封面先用第一句字幕的画面，做好以后可以换。',download:'保存到电脑',saving:n=>`浏览器正在保存「${n}」，一般在「下载」文件夹里。`,reveal:'打开所在文件夹',srt:'字幕文件',other:'其他文件',passed:'文件检查过了，没有问题。',liked:'用着顺手的话，',star:'去 GitHub 点个 star，帮更多人找到它',another:'还想从这个视频再剪一条？先保存这一条，再回到第 1 步换一段。新做的会替换掉现在这条。',
+s4:'最后看一遍，就可以做了',making:'正在做视频',made:'做好了！',madetoast:'视频做好了，在第 4 步里。',makeit:'开始做视频',ascover:'用这一帧当封面',coverset:'封面换好了。它是单独一张图，记得也保存，发视频时另外上传。',waitwords:'还在把听到的话写成字，写完马上开始做视频。',nowait:'不等了，不要字幕直接做',nowait2:'不等了，用现在的字幕做',askfirst:'字幕写好了。做视频前还要问你一句：',stillwriting:'还在听写，写好就会放进来…',question:'提问',remake:'重新做一遍',old:'你的改动都在。点「重新做一遍」，做出来就是新的。',showold:'我还要上一版',take:n=>`-第${n}版`,cover:'封面',savecover:'保存封面',coverhint:'封面先用第一句字幕的画面，做好以后可以换。',download:'保存到电脑',saving:n=>`浏览器正在保存「${n}」，一般在「下载」文件夹里。`,reveal:'打开所在文件夹',srt:'字幕文件',other:'其他文件',passed:'文件检查过了，没有问题。',liked:'用着顺手的话，',star:'去 GitHub 点个 star，帮更多人找到它',
 rlen:'时长',rsubs:'字幕',rlook:'画面',change:'改一下',rdefault:'还没选片段，现在用的是视频开头。',rlong:'超过 90 秒，对短视频来说偏长。',rlines:n=>`${n} 句`,rtwo:'带译文',rnone:'没有字幕',rforeign:'还是外文，没有中文。',rcut:'片段边上有一句话没说完。',rtoolong:'有一句字幕太长，屏幕上放不下。',fixcut:'把这句放完整',
 asknosubs:'还没有字幕。很多人刷视频不开声音，要先加上吗？',addsubs:'先加字幕',without:'不要字幕，直接做',askforeign:'字幕还是外文，没有中文。要先翻译吗？',addtr:'先翻成中文',without2:'就这样做',
 undo:'撤销',redo:'重做',undone:'已撤销：',redone:'已重做：',stop:'停止',stoplisten:'停止听写',getready:'正在准备…',hearing:'正在把视频里说的话写成字，短视频一般不到一分钟…',getmodel:'正在下载语音模型（约 500 MB，只下载这一次）…',stopped:'已停止。',all:'显示全部项目',where:'文件存在哪里？',del:'删除',delask:'删除这个项目吗？它保存的视频副本和做好的成片会一起删掉，无法恢复。',timeline:'时间轴',zoomin:'放大时间轴',zoomout:'缩小时间轴',copycmd:'复制',
-did:{start:'改了开头',end:'改了结尾',add:'加了一段',cutout:'剪掉了中间一截',remove:'删了一段',drop:'剪掉了一句',take:'加回了一句',ai:'用了 AI 的回答',text:'改了字',time:'改了字幕时间',color:'改了颜色',hide:'去掉了一句字幕',line:'加了一句字幕',box:'挪了框',newbox:'从这里换了框',samebox:'去掉了换框',layout:'换了画面',shape:'换了尺寸',look:'换了字幕样式',size:'换了字号',halve:'拆成了两句',listen:'生成了字幕',srt:'导入了字幕',order:'换了播放顺序',hook:'把一句放到了最开头',same:'用了上次的设置'},
+did:{start:'改了开头',end:'改了结尾',add:'加了一段',cutout:'剪掉了中间一截',remove:'删了一段',drop:'剪掉了一句',take:'加回了一句',ai:'用了 AI 的回答',text:'改了字',time:'改了字幕时间',color:'改了颜色',hide:'去掉了一句字幕',line:'加了一句字幕',box:'挪了框',newbox:'从这里换了框',samebox:'去掉了换框',layout:'换了画面',shape:'换了尺寸',look:'换了字幕样式',size:'换了字号',halve:'拆成了两句',listen:'生成了字幕',srt:'导入了字幕',order:'换了播放顺序',hook:'把一句放到了最开头',same:'用了上次的设置',auto:'自动框好了主播'},
 nospaceapp:'磁盘空间不够，放不下这个视频。清理一点空间，再选一次。',nospace:'磁盘空间不够，没法复制这个视频。可以改成带路径启动：',nosave:'刚才的修改没有保存：',reload:'刷新',leave:'离开',leavelost:'这个项目在另一个标签页里改过，你在这里最后的修改存不进去。不要它了，直接离开吗？',leavefull:x=>`刚才的修改存不进去：${x}\n不要它了，直接离开吗？`,space:(all,free)=>`这些项目一共占 ${all}，硬盘还剩 ${free}。用不着的可以删掉。`,gone:'视频被移动或删除了。把它放回原处，或者新建项目：',editing:'想打开另一个视频，请先点「换个视频」。',nofont:'没有找到中文字体，做视频会失败。Linux 请运行：',noroom:'这里放不下新的一句。',badtime:'时间要写成 1:23.5 这样',keepone:'成片里只剩这一句了，得留着。',cuthere:'先点一下两个蓝色把手中间的位置。',norest:'后面放不下新的一段了。',newpart:'原来那段被换掉了',dropped:'剪掉了一句，画面也一起剪掉了',droppedonce:'故事里的这句剪掉了，开头那次还留着',hooked:'这句会最先播放',hookalready:'这句已经在最开头了。',cutdone:s=>`剪掉了 ${s} 秒。拖缺口两边的蓝色把手，可以多剪或少剪。`,endafter:x=>`结尾要在开头（${x}）后面。`,startbefore:x=>`开头要在结尾（${x}）前面。`,beyond:x=>`视频一共只有 ${x}。`,cornerok:'已经在这个角了。想微调，直接拖粉色的框。',boxkeys:'可以拖动，也可以用方向键移动；按住 Shift 再按方向键改大小。',tightbefore:'不能再早了，要给前一句留点时间。',tightafter:'不能再晚了，要给后一句留点时间。',tightself:'再短就看不清了。',
-aifind:'挑最精彩的一段',aifindhelp:'需要的话，顺便翻译',aikeep:'只翻译字幕',aikeephelp:'不会动你选好的片段',aifix:'改错别字',aifixhelp:'听错的字改对，别的不动',aititle3:'让 AI 改错别字',fixhead:'有听错的字吗？',fixabout:'让 AI 一次全改好，你只要复制、粘贴。',fixgo:'帮我改错别字',fixagain:'让 AI 改错别字',wasline:x=>`原来是：${x}`,takeback:'改回去',toolong:'视频太长，一条消息放不下。先发这一部分：',aipartial:'还在听写，现在只会把写好的字幕发给 AI。等全部写完再问，它挑得更准。',foundfix:n=>`改了 ${n} 句`,foundtitle:'一个标题',titlehead:'发视频时可以用这个标题，AI 起的：',titlecopied:'标题复制好了',allright:'AI 觉得没有要改的字。',offnumbers:(a,b)=>`编号对不上：片段是第 ${a} 句，回答写的却是第 ${b} 句，所以这些字先不填。让 AI 按你的编号重写一遍吧。`,askagain:'复制一句话，让它重写',againprompt:x=>`编号写错了。请按我给的编号重新写一遍：只写第 ${x} 句，每句一行，格式必须像这样：${x.split('–')[0]}| 内容`,ai0:'翻译成',notranslation:'不用翻译',ai1:'点一个你常用的 AI。要说的话会自动复制好，到那边粘贴、发送就行：',copy:'只复制，我自己打开',copied:'复制好了。去 AI 那边粘贴，再发送。',aiprivacy:'复制的只有字幕文字，没有你的视频。对方网站可能需要登录。',ai2:'等它答完，把整段回答复制下来，回到这里：',pasteit:'粘贴回答',nopaste:'浏览器不让自动粘贴。点一下这个框，按 Ctrl+V 或 ⌘V。',apply:'用这个回答',cancel:'关闭',empty:'还没有粘贴内容。',isprompt:'这是要发给 AI 的话。先发给 AI，再把它的回答粘贴到这里。',nofix:'这段文字里没找到改过的句子。请把 AI 的回答整段复制过来，包括前面的编号。',nothing:'这段文字里没找到译文或片段。请把 AI 的回答整段复制过来，包括前面的编号。',wrongcount:(a,b)=>`回答里有第 ${a} 句，可是字幕只有 ${b} 句。是不是别的视频的回答？`,foundcut:x=>`片段 ${x}`,foundlines:n=>`${n} 句译文`,foundnone:'但是没找到译文。如果 AI 翻译了，请把回答整段复制过来',nocut:'AI 挑的片段用不了：没写清楚，或者不在这个视频里。让它重新写一行，像这样：CUT 12-31，数字是第一句和最后一句的编号',found:'认出来了：',applied:(n,c,k)=>[c?'片段选好了':'',n?`填好了 ${n} 句译文`:'',k?`改了 ${k} 句`:''].filter(Boolean).join('，')+'。',
+aifindhelp:'需要的话，顺便翻译',aikeep:'只翻译字幕',aikeephelp:'不会动你选好的片段',aifix:'改错别字',aifixhelp:'听错的字改对，别的不动',aititle3:'让 AI 改错别字',fixhead:'有听错的字吗？',fixabout:'让 AI 一次全改好，你只要复制、粘贴。',fixgo:'帮我改错别字',fixagain:'让 AI 改错别字',wasline:x=>`原来是：${x}`,takeback:'改回去',toolong:'视频太长，一条消息放不下。先发这一部分：',aipartial:'还在听写，现在只会把写好的字幕发给 AI。等全部写完再问，它挑得更准。',foundfix:n=>`改了 ${n} 句`,titlehead:'发视频时可以用这个标题，AI 起的：',titlecopied:'标题复制好了',allright:'AI 觉得没有要改的字。',offnumbers:(a,b)=>`编号对不上：片段是第 ${a} 句，回答写的却是第 ${b} 句，所以这些字先不填。让 AI 按你的编号重写一遍吧。`,askagain:'复制一句话，让它重写',againprompt:x=>`编号写错了。请按我给的编号重新写一遍：只写第 ${x} 句，每句一行，格式必须像这样：${x.split('–')[0]}| 内容`,ai0:'翻译成',notranslation:'不用翻译',ai1:'点一个你常用的 AI。要说的话会自动复制好，到那边粘贴、发送就行：',copy:'只复制，我自己打开',copied:'复制好了。去 AI 那边粘贴，再发送。',aiprivacy:'复制的只有字幕文字，没有你的视频。对方网站可能需要登录。',ai2:'等它答完，把整段回答复制下来，回到这里：',pasteit:'粘贴回答',nopaste:'浏览器不让自动粘贴。点一下这个框，按 Ctrl+V 或 ⌘V。',apply:'用这个回答',cancel:'关闭',empty:'还没有粘贴内容。',isprompt:'这是要发给 AI 的话。先发给 AI，再把它的回答粘贴到这里。',nofix:'这段文字里没找到改过的句子。请把 AI 的回答整段复制过来，包括前面的编号。',nothing:'这段文字里没找到译文或片段。请把 AI 的回答整段复制过来，包括前面的编号。',wrongcount:(a,b)=>`回答里有第 ${a} 句，可是字幕只有 ${b} 句。是不是别的视频的回答？`,foundlines:n=>`${n} 句译文`,foundnone:'但是没找到译文。如果 AI 翻译了，请把回答整段复制过来',nocut:'AI 挑的片段用不了：没写清楚，或者不在这个视频里。让它重新写一行，像这样：CUT 12-31，数字是第一句和最后一句的编号',found:'认出来了：',applied:(n,c,k)=>[c?'片段选好了':'',n?`填好了 ${n} 句译文`:'',k?`改了 ${k} 句`:''].filter(Boolean).join('，')+'。',
 aiabout2:'把文字发给你常用的 AI，再把它的回答贴回来。它会挑出几段，用哪段你来定。',aifind2:'挑最精彩的几段',ideashead:'AI 挑的片段',ideasmore:'再挑几段',pickone:n=>n>1?`AI 挑了 ${n} 段，你想做哪一段？`:'AI 挑了这一段',usethis:'就做这一段',repaste:'重新粘贴',foundideas:n=>`${n} 个片段`,badideas:n=>`另外 ${n} 段编号不对，没放进来。`,ideaat:(s,at)=>`${s} 秒，从 ${at} 开始`,idea:'换了一段',ideadone:'做好了',ideaback:'改回 AI 定的开头和结尾',
 nextidea:'AI 还挑了这一段：',makenext:'接着做这一段',kept:'换到下一段了。刚做好的那条还在第 4 步，不会丢。',another2:'还想从这个视频再剪一条？回到第 1 步换一段就行，这一条会留着。',others:'这个视频里还做好了：',nth:n=>`-第${n}条`,nthclip:n=>`第 ${n} 条`,saveshape:x=>`保存${x}`,
 working:'处理中…',left:s=>s>90?`大约还要 ${Math.round(s/60)} 分钟`:`大约还要 ${Math.max(5,Math.ceil(s/5)*5)} 秒`,heard:n=>`听写好了，一共 ${n} 句。`,nothingsaid:'没有听到说话的声音。',preview:'浏览器放不了这种格式，正在转一份能播放的…',lost:'一剪已经停了。',lostcmd:'一剪已经停了，现在在这个页面上改的东西不会保存。想接着剪，就在终端里输入这一行。它会打开新的页面，刚才的项目还在：',lostapp:'一剪已经停了。回到它的文件夹，再双击一次「双击打开一剪」。',stuck:'卡住了？',tellus:'卡住了？告诉作者',stuckhead:'卡在哪一步了？',stuckhelp:'把下面这段复制下来，再加一句刚才发生了什么，一起发给作者。能配张截图更好。',stucksafe:'里面只有版本、电脑系统和最后一次报错，没有你的视频、字幕和文件名。可以先看一眼，不想给的删掉。它不会自己发出去。',reportcopy:'复制',reportgithub:'复制，去 GitHub 说',reportvideo:'复制，去 B 站评论区说',reportbyhand:'浏览器不让自动复制。文字已经选中了，按 Ctrl+C（Mac 是 ⌘C）复制，再贴过去。',reportcopied:'复制好了，到那边粘贴，再写一句发生了什么。',reportask:'（卡在哪一步？写在这里）',close:'关闭',newer:'看看有没有新版',update:'更新方法：',updateapp:'下载新的压缩包，解压到新文件夹。剪过的项目都还在。',cleanhead:'想换个软件接着改？',cleango:'去剪映接着剪',cleandone:'做好了，文件夹也打开了',clean1:'打开电脑版的剪映或 CapCut，新建项目，把名字带 .clean.mp4 的视频拖进去。它已经剪好了，只是画面上没有字幕。',clean2:'再点上面的「字幕」，左边选「本地字幕」，导入名字带 .main.srt 的文件，拖到时间线上。做了双语的话，画面上小的那行在 .second.srt 里，用同样的办法再导入一次。',clean3:'字体、颜色、特效，想怎么改就怎么改。别把刚才做好的成片拖进去，那个画面上已经有字幕了。',cleanopen:'打开文件夹',uploading:'正在打开'}}
 const PLATFORM={tiktok:['TikTok','TikTok'],shorts:['Shorts','Shorts'],reels:['Reels','Reels'],douyin:['Douyin','抖音'],channels:['WeChat Channels','视频号'],kuaishou:['Kuaishou','快手'],xiaohongshu:['RedNote','小红书'],instagram:['Instagram','Instagram'],bilibili:['Bilibili','B站'],youtube:['YouTube','YouTube'],x:['X','X']}
 const LANGS={auto:'',zh:'中文（简体）','zh-hant':'中文（繁體）',en:'English',ja:'日本語',ko:'한국어',es:'Español',fr:'Français',de:'Deutsch',pt:'Português',ru:'Русский',yue:'粤语'}
 const CHATS={zh:[['豆包','https://www.doubao.com/chat/'],['DeepSeek','https://chat.deepseek.com/'],['Kimi','https://www.kimi.com/'],['ChatGPT','https://chatgpt.com/'],['Claude','https://claude.ai/new']],en:[['ChatGPT','https://chatgpt.com/'],['Claude','https://claude.ai/new'],['Gemini','https://gemini.google.com/app'],['DeepSeek','https://chat.deepseek.com/']]}
-const FIELDS=['cues','segments','layout','cam_crop','scr_crop','formats','swap','single','size','picked','pic_crop','heard','ideas','idea','title','title_for']
-const ASIDE=['picked','heard','ideas','idea','title','title_for'] // these change nothing in a finished file
+const FIELDS=['cues','segments','layout','cam_crop','scr_crop','formats','swap','single','size','picked','pic_crop','heard','ideas','idea','title','title_for','boxed','chosen']
+const ASIDE=['picked','heard','ideas','idea','title','title_for','boxed','chosen'] // these change nothing in a finished file
 const $=id=>document.getElementById(id)
 const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids.filter(k=>k!=null));return n}
 let lang='en',S=null,P=null,step=1,active=0,timer=0,saving=null,playlist=-1,stopAt=null,nowRow=-1,view=[0,1],part=0,past=[],future=[],shape='9:16',listening=false,exporting=false,picked=null,many=false,okayed=new Set(),reached=1,hearing=null,previewing=null,holding=false,later=false,memo=new Map()
@@ -370,7 +375,7 @@ const secs=v=>v.toFixed(1).replace(/\.0$/,'')
 
 /* What the program says, in plain words: [what it looks like, in Chinese, in English]. Anything unknown stays as it is. */
 const SAID=[[/^waiting for another job/,'前面还有任务在跑，正在排队…','Waiting for another job to finish…'],[/^listening (\d+)%/,'正在把听到的话写成字… $1%','Writing down what is said… $1%'],[/^downloading the speech model (\d+)%/,'第一次用，先下载语音模型… $1%（约 500 MB，只下载这一次）','The first time only: downloading the speech model… $1% (about 500 MB)'],[/^downloading/,'正在下载…','Downloading…'],[/^making a preview.*/,'正在转一份能播放的…','Making a copy your browser can play…'],
-  [/^(\S+) \((\d+)\/(\d+)\) /,(m,r,i,n)=>`${shapeName(r)}（${i}/${n}）：`,(m,r,i,n)=>`${shapeName(r)} video (${i} of ${n}): `],[/\[1\/1\].*/,'正在做画面','making the picture'],[/\[(\d+)\/(\d+)\].*/,'正在做第 $1 段，共 $2 段','making part $1 of $2'],[/joining shots/,'正在拼起来','putting it together'],[/checking the result/,'正在检查成片','checking the result'],
+  [/^(\S+) \((\d+)\/(\d+)\) /,(m,r,i,n)=>`${shapeName(r)}（${i}/${n}）：`,(m,r,i,n)=>`${shapeName(r)} video (${i} of ${n}): `],[/\[1\/1\].*/,'正在做画面','making the picture'],[/\[(\d+)\/(\d+)\].*/,'正在做画面（$1/$2）','making the picture ($1 of $2)'],[/joining shots/,'正在拼起来','putting it together'],[/checking the result/,'正在检查成片','checking the result'],
   [/^black picture from (.+)s to (.+)s/,'$1 秒到 $2 秒，画面是黑的','The picture is black from $1 to $2 s'],[/^frozen picture from (.+)s to (.+)s/,'$1 秒到 $2 秒，画面没怎么动。原视频就是这样的话，不用管。','The picture hardly moves from $1 to $2 s. That’s fine if your video is like that.'],[/^silence from (.+)s to (.+)s/,'$1 秒到 $2 秒没有声音。原视频就是这样的话，不用管。','There is no sound from $1 to $2 s. That’s fine if your video is like that.'],
   [/^loudness is -[2-9].*/,'声音很小，手机上可能听不清','The sound is very quiet'],[/^loudness is .*/,'声音偏大，可能会刺耳','The sound is very loud'],[/^no audio track/,'没有声音','There is no sound'],[/^subtitles overlap at (.+)/,'$1 处字幕重叠','Two subtitles overlap at $1'],[/^subtitle at (.+) runs past.*/,'$1 处的字幕超出了视频结尾','The subtitle at $1 runs past the end'],[/^picture is only (\S+),.*/,'画面只有 $1，手机上会糊','The picture is only $1, which looks soft on phones'],
   [/^(?=[\s\S]*(?:Windows blocked|Application Control|WinError 4551))[\s\S]*/,'Windows 的「智能应用控制」拦住了一剪的一个文件。右键下载来的压缩包，点「属性」，勾上「解除锁定」，再重新解压一遍试试。还是不行，就说明这台电脑只让运行它信任的程序，换一台吧。','Smart App Control in Windows blocked a part of splitclip. Right-click the zip you downloaded, choose Properties, tick Unblock and unzip it again. If that doesn’t help, this computer only runs programs it knows: try another one.'],
@@ -381,6 +386,7 @@ const SAID=[[/^waiting for another job/,'前面还有任务在跑，正在排队
   [/^(.+) is open in another program\. Close it there.*/,'旧的 $1 正被别的程序打开着，换不掉。把那个播放器或窗口关掉，再做一次。'],[/^There is no video that splitclip can open at this link\..*/,'这个链接里没有找到能下载的视频。可以自己把视频下载下来，再拖进来。'],[/^This site wants a login, and splitclip never.*/,'这个网站要登录才能下载，一剪不会替你登录，也不读你的登录信息。可以自己把视频下载下来，再拖进来。'],
   [/^The site did not answer\..*/,'连不上这个网站。看看网络通不通，再试一次。'],[/^The site did not give out this video\..*/,'这个网站没有给出视频。可以自己把视频下载下来，再拖进来。'],[/^ERROR: (.*)/m,'（下载工具的原话：$1）','(The downloader said: $1)'],[/^Video not found: (.*)/,'找不到视频：$1'],
   [/^The Mac did not let splitclip use the Desktop.*/,'电脑没让放。打开「系统设置 → 隐私与安全 → 文件与文件夹」，找到「终端」，把「桌面文件夹」打开，再点一次。','Your Mac did not allow it. Open System Settings → Privacy & Security → Files & Folders, switch on “Desktop Folder” for Terminal, and try again.'],[/^There is another “(.+)” on the Desktop.*/,'桌面上已经有一个「$1」，不是它放的。先给那个改个名字，再点一次。','There is already something called “$1” on your Desktop. Give that a new name and try again.'],
+  [/^looking for the face (\d+)%/,'正在找主播在哪… $1%','Looking for the streamer… $1%'],[/^looking at the rest of the video/,'正在找主播在哪… 快好了','Looking for the streamer… almost there'],
   [/^This part has not been made into a video yet$/,'这一段还没做成视频。先做一遍，再来这里。','This part is not a finished video yet. Make it first.'],
   [/^Invalid spec:\s*/,'',''],[/(?:- )?(?:shots\[\d+\]\.subs\[\d+\]: )?Subtitle is too long to read on screen, split it up: ["']?(.*?)["']?\.\.\./g,'这句字幕太长，屏幕上放不下：「$1…」','This subtitle is too long for the screen: “$1…”'],[/^This link is out of date.*/,'这个链接过期了，请重新打开一剪。'],[/^The upload was interrupted/,'视频没有传完，请再选一次。','The upload was interrupted. Choose the video again.'],[/^Could not read the length of (.*)/,'读不出这个视频有多长，它可能已经损坏：$1'],[/(?:- )?(?:shots\[\d+\]\.subs\[\d+\]: )?No font here can draw (.*?)\. Set .*/g,'电脑里没有字体能写出这些字：$1','No font on this computer has these letters: $1'],[/^empty subtitle at (.+)/,'$1 处有一句空字幕','There is an empty subtitle at $1'],[/^(.*) is missing\. Was it moved or deleted\?/,'找不到文件：$1。它是不是被移动或删除了？'],[/^No project called .*/,'这个项目已经不在了。','This project no longer exists.']]
 const tr=m=>{
@@ -456,7 +462,7 @@ function toast(text,undo,more,stay){
 const dialogs=()=>[...document.querySelectorAll('dialog[open]')]
 /* Redraw something without losing the keyboard's place in it. */
 function steady(f){
-  const a=document.activeElement,box=a?.closest?.('#segs,#ideas,#script,#cues,#formats,#layouts,#looks,#sizes,#corners,#recap,#shapes,#steps'),list=()=>[...box.querySelectorAll('button,input,textarea,select,a')]
+  const a=document.activeElement,box=a?.closest?.('#stage,#segs,#ideas,#script,#cues,#formats,#layouts,#looks,#sizes,#corners,#recap,#shapes,#steps'),list=()=>[...box.querySelectorAll('button,input,textarea,select,a,.box')]
   if(!box)return f()
   const i=list().indexOf(a),from=a.selectionStart,to=a.selectionEnd;f()
   if(a.isConnected||i<0)return
@@ -495,7 +501,7 @@ addEventListener('beforeunload',e=>{
 })
 /* Undo: every change is one step. Call remember() just before making it. */
 const shot=()=>FIELDS.map(f=>JSON.stringify(P[f]??null))
-function remember(what){$('toast').hidden=true;past.push({what,was:shot()});if(past.length>50)past.shift();future=[];undoable()}
+function remember(what,was=shot()){$('toast').hidden=true;past.push({what,was});if(past.length>50)past.shift();future=[];undoable()}
 function undoable(){
   $('undo').hidden=$('redo').hidden=$('steps').hidden=!P;$('undo').disabled=!past.length;$('redo').disabled=!future.length
   for(const [id,list] of[['undo',past],['redo',future]])$(id).title=list.length?`${t(id)}: ${did(list.at(-1).what)}`:t(id)
@@ -505,6 +511,7 @@ function travel(from,to,word){
   to.push({what:x.what,was:shot()})
   if(x.what==='listen')forget()
   x.was.forEach((v,i)=>{const f=FIELDS[i];if(v!==JSON.stringify(P[f]??null)){P[f]=JSON.parse(v);touch(f)}})
+  if(x.what==='auto'){P.declined=from===past;touch('declined')}
   active=clamp(active,0,P.segments.length-1);picked=null;halfway=false;added=-1;many=many||P.formats.length>1;memo.clear();shownFiles=null;fixShape();undoable();draw();toast(t(word)+did(x.what))
 }
 const did=k=>t('did')[k]??t(k)
@@ -613,7 +620,7 @@ const leave=()=>start().catch(e=>{if(P)history.replaceState({step},'','#'+P.id);
 /* Every line keeps its number for good, so an AI's answer finds the right one after any change. */
 function number(){let n=Math.max(P.numbered||0,...P.cues.map(c=>c.n||0));for(const c of P.cues)c.n??=++n;P.numbered=n}
 function openProject(p,at){
-  P=p;P.cues.sort((a,b)=>a.start-b.start);number();{const side=Math.min(p.width,p.height);p.pic_crop??=[Math.floor((p.width-side)/2),Math.floor((p.height-side)/2),side,side]}looks();memo.clear();seen=p.seen||{};run=null;active=part=0;view=[0,p.duration];past=[];future=[];dirty.clear();picked=null;listening=exporting=holding=later=halfway=everything=wanted=false;added=-1;hearing=previewing=null;okayed=new Set();at=at||(p.outputs?.length||at===0&&start0.get('project')&&p.picked&&p.cues.length?4:1);reached=p.outputs?.length?4:at;many=p.formats.length>1;shownFiles=null
+  P=p;P.cues.sort((a,b)=>a.start-b.start);number();{const side=Math.min(p.width,p.height);p.pic_crop??=[Math.floor((p.width-side)/2),Math.floor((p.height-side)/2),side,side]}looks();memo.clear();seen=p.seen||{};run=null;active=part=0;view=[0,p.duration];past=[];future=[];dirty.clear();picked=null;listening=exporting=holding=later=halfway=everything=wanted=false;added=-1;hearing=previewing=null;okayed=new Set();aiming=null;failed='';at=at||(p.outputs?.length||at===0&&start0.get('project')&&p.picked&&p.cues.length?4:1);reached=p.outputs?.length?4:at;many=p.formats.length>1;shownFiles=null
   fixShape();undoable()
   $('start').hidden=true;$('edit').hidden=false;$('home').hidden=false;$('name').textContent=$('name').title=p.name;$('find').value='';$('cuemore').open=false
   for(const id of['videostatus','speechstatus','exportstatus'])say(id,'')
@@ -651,7 +658,7 @@ $('next').onclick=()=>show(step+1)
 function draw(){
   if(!P)return
   if(holding){later=true;return} // somebody is moving a box: not under their hand
-  const said=P.cues.length>0;number()
+  const said=P.cues.length>0;number();if(step>2||step===2&&P.boxed)aim()
   $('meanwhile').hidden=!listening||step!==1
   if(step===1){
     starters()
@@ -672,7 +679,7 @@ function draw(){
 function refresh(rows=[],moved=false){
   const list=step===1?$('script'):$('cues'),chosen=picked!==null&&$('script').children[picked]?.cue
   if(step===4&&rows.length&&!moved&&!rows.some(held))return summary()
-  if(step===4||P.cues.length===rows.length||step===1&&list.children.length+rows.length!==P.cues.length)return steady(draw)
+  if(step===4||step===3&&moved||P.cues.length===rows.length||step===1&&list.children.length+rows.length!==P.cues.length)return steady(draw)
   if(step===1){
     $('meanwhile').hidden=!listening;$('find').hidden=P.cues.length<15;starters();if(rows.length)squeezeIn(rows);if(chosen)picked=P.cues.indexOf(chosen)
   }
@@ -706,7 +713,7 @@ function arrived(j){
   const first=!P.cues.length,guessed=untouched(),h=FIELDS.indexOf('heard');let moved=false
   seen[j.run]=have+rows.length;P.heard=j.heard;P.cues.push(...rows);P.cues.sort(inOrder);number();memo.clear()
   for(const x of[...past,...future])if(!x.closed){x.was[0]=JSON.stringify([...JSON.parse(x.was[0]),...rows].sort(inOrder));x.was[h]=JSON.stringify(P.heard)} // going back must not take them away
-  const [a,b]=P.heard[0]||[1,0];if(guessed&&!dragging&&!a&&b>Math.min(31,P.duration-1)&&P.segments[0].end!==preset()){moved=true;P.segments=[{start:0,end:preset()}];touch('segments');if(!$('segs').contains(document.activeElement))drawSegments()} // end the first guess after a whole sentence
+  const [a,b]=P.heard[0]||[1,0];if(guessed&&!dragging&&!a&&b>Math.min(31,P.duration-1)&&P.segments.at(-1).end!==preset()){moved=true;P.segments=cut(P.segments,0,preset());touch('segments');if(!$('segs').contains(document.activeElement))drawSegments()} // end the first guess after a whole sentence
   if(!rows.length&&!moved)return
   if(first&&rows.length)$('cuemore').open=false
   if(P.outputs?.length&&rows.some(held))P.fresh=false // the finished video doesn't show these lines
@@ -757,17 +764,26 @@ async function playable(){for(let i=0;i<40&&video.readyState<1&&!video.error&&!p
 
 /* Which part of the video stays */
 const total=()=>P.segments.reduce((a,s)=>a+s.end-s.start,0)
-const marked=()=>P.segments.length>1||P.segments[0].start>0||P.segments[0].end<r2(Math.min(P.duration,30))-.05||P.segments[0].end>30.05
+/* Parts that touch play without a break: only the boxes change there. Whoever cuts sees one part, made of the pieces `a` to `b`. */
+const runs=(S=P.segments)=>S.reduce((all,s,i)=>{const o=all.at(-1);if(i&&o.end===s.start&&!S[o.b].opens===!s.opens){o.b=i;o.end=s.end}else all.push({a:i,b:i,start:s.start,end:s.end});return all},[])
+const runOf=i=>runs().find(s=>i<=s.b)||runs().at(-1),ends=S=>JSON.stringify(runs(S).map(s=>[s.start,s.end]))
+/* The pieces of a part between two moments. Its first and last one grow as far as needed. A crumb of one is not worth a change of boxes. */
+function cut(list,start,end){
+  const some=list.filter(s=>s.end>start+.2&&s.start<end-.2).map(s=>({...s})),a=some[0],b=some.at(-1)
+  if(!a)return [{...(list.find(s=>s.end>start)||list.at(-1)),start,end}]
+  a.start=a.start===list[0].start?start:Math.max(start,a.start);b.end=b.end===list.at(-1).end?end:Math.min(end,b.end);return some
+}
+const marked=()=>{const [s,more]=runs();return !!more||s.start>0||s.end<r2(Math.min(P.duration,30))-.05||s.end>30.05}
 /* Where the first guess ends: after 30 seconds, or after the last whole sentence before that. */
 const wholeEnd=(from,most)=>{const c=P.cues.filter(c=>c.start>=from-.3&&c.end<=from+most).at(-1);return r2(Math.min(P.duration,c&&c.end>from+most/3?c.end+.1:from+most))}
 function preset(){const c=P.cues.filter(c=>c.end<=30).at(-1);return r2(Math.min(P.duration,P.duration>30&&c&&c.end>10?c.end+.1:30))}
-const untouched=()=>P.duration>30&&(P.picked==null?!marked()||P.segments.length===1&&P.segments[0].start===0&&Math.abs(P.segments[0].end-preset())<.02:!P.picked)
+const untouched=()=>P.duration>30&&(P.picked==null?!marked()||runs().length===1&&P.segments[0].start===0&&Math.abs(P.segments.at(-1).end-preset())<.02:!P.picked)
 /* Whether a line will be seen in the clip. The program drops one that a cut would only flash. */
 const overlap=(c,s)=>Math.min(c.end,s.end)-Math.max(c.start,s.start)
 const holds=(s,c)=>{const o=overlap(c,s);return o>=.05&&(o>=.3||o>=(c.end-c.start)/2)}
 const held=c=>P.segments.some(s=>holds(s,c))
 let added=-1 // a part that was just made: its ends can be set without touching the others
-function changed(){P.picked=true;added=-1;picked=null;if(P.idea!=null&&!inUse()){P.idea=null;touch('idea')}touch('segments','picked');steady(()=>{drawSegments();if(step===1){paintScript();starters();drawIdeas()}if(step===2)drawCues()});tick()}
+function changed(){P.picked=true;added=-1;picked=null;if(P.idea!=null&&!inUse()){P.idea=null;touch('idea')}if(P.boxed&&P.boxed!=='own'&&P.boxed!==subject()){P.boxed='old';touch('boxed')}touch('segments','picked');steady(()=>{drawSegments();if(step===1){paintScript();starters();drawIdeas()}if(step===2)drawCues()});tick()}
 /* The time bar shows the video in step 1, and only the clip after that. */
 const range=()=>step===1?view:[0,total()]
 const pos=v=>{const [a,b]=range();return (v-a)/(b-a)*100+'%'},wide=v=>{const [a,b]=range();return v/(b-a)*100+'%'}
@@ -784,9 +800,9 @@ function goTo(at){const [v,i]=toSource(clamp(at,0,total()));part=i;stopAt=null;i
 const before=i=>P.segments.slice(0,i).reduce((a,s)=>a+s.end-s.start,0)
 /* The subtitles of one part, just as build_spec cuts them. */
 function wordsIn(s){
-  const k=s.start+' '+s.end;if(memo.has(k))return memo.get(k)
+  const i=P.segments.indexOf(s),from=P.segments[i-1]?.end===s.start,on=P.segments[i+1]?.start===s.end,k=[s.start,s.end,from,on].join();if(memo.has(k))return memo.get(k) // where it touches the next part, a line goes on
   const said=P.cues.filter(c=>c.text?.trim()||c.translation?.trim()),out=[]
-  said.forEach((c,i)=>{const next=said[i+1],until=next&&next.start>c.start?next.start:c.end,a=Math.max(c.start,s.start,out.at(-1)?.end??0),b=Math.min(c.end,until,s.end),d=b-a;if(d>=.05&&(d>=.3||d>=(c.end-c.start)/2))out.push({start:!out.length&&a<s.start+.3?s.start:a,end:b,cue:c})})
+  said.forEach((c,i)=>{const next=said[i+1],until=next&&next.start>c.start?next.start:c.end,a=Math.max(c.start,s.start,out.at(-1)?.end??0),b=Math.min(c.end,until,s.end),d=b-a;if(d>=.05&&(d>=.3||d>=(c.end-c.start)/2||from&&c.start<s.start||on&&c.end>s.end))out.push({start:!out.length&&a<s.start+.3?s.start:a,end:b,cue:c})})
   memo.set(k,out);return out
 }
 /* The line on screen in the clip. */
@@ -794,15 +810,15 @@ function clipWords(now){toClip(now);const on=s=>s&&now>=s.start-.02&&now<=s.end+
 let dragging=null
 function marks(){
   const clip=step>1,out=[]
-  if(clip){let at=0;P.segments.forEach((s,i)=>{const n=el('div',{className:'seg on'+(i<P.segments.length-1?' joint':'')});n.style.left=pos(at);n.style.width=wide(s.end-s.start);at+=s.end-s.start;out.push(n)})}
+  if(clip){let at=0;P.segments.forEach((s,i)=>{const n=el('div',{className:'seg on'+(i<P.segments.length-1&&(step===3||P.segments[i+1].start!==s.end)?' joint':'')});n.style.left=pos(at);n.style.width=wide(s.end-s.start);at+=s.end-s.start;out.push(n)})}
   else{
     let at=view[0] // everything between the parts is dimmed
     for(const s of [...P.segments].sort((a,b)=>a.start-b.start)){if(s.start>at){const g=el('div',{className:'gap'});g.style.left=pos(at);g.style.width=wide(Math.min(s.start,view[1])-at);out.push(g)}at=Math.max(at,s.end)}
     if(at<view[1]){const g=el('div',{className:'gap'});g.style.left=pos(at);g.style.width=wide(view[1]-at);out.push(g)}
-    P.segments.forEach((s,i)=>{
+    runs().forEach((s,i,all)=>{
       if(s.end<view[0]||s.start>view[1])return
-      const n=el('div',{className:'seg'+(untouched()?' unset':'')},...(P.segments.length>1?[el('b',{textContent:i+1})]:[]))
-      for(const k of['start','end']){const g=el('span',{className:'grip '+(k==='start'?'a':'b'),textContent:k==='start'?'‹':'›'});g.dataset.grip=k;g.dataset.i=i;if(dragging?.i===i&&dragging.key===k)g.dataset.tip=fmt(s[k]);n.append(g)}
+      const n=el('div',{className:'seg'+(untouched()?' unset':'')},...(all.length>1?[el('b',{textContent:i+1})]:[]))
+      for(const k of['start','end']){const g=el('span',{className:'grip '+(k==='start'?'a':'b'),textContent:k==='start'?'‹':'›'});g.dataset.grip=k;g.dataset.i=s.a;if(dragging?.key===k&&(k==='start'?s.a===dragging.a:s.b===dragging.a+dragging.count-1))g.dataset.tip=fmt(s[k]);n.append(g)}
       n.style.left=pos(s.start);n.style.width=wide(s.end-s.start);out.push(n)
     })
   }
@@ -810,7 +826,7 @@ function marks(){
   const zoomed=!clip&&view[1]-view[0]<P.duration-.01
   $('whole').hidden=!zoomed
   if(zoomed)$('whole').replaceChildren(...P.segments.map(s=>{const b=el('b');b.style.left=s.start/P.duration*100+'%';b.style.width=(s.end-s.start)/P.duration*100+'%';return b}),Object.assign(el('i'),{style:`left:${view[0]/P.duration*100}%;width:${(view[1]-view[0])/P.duration*100}%`}))
-  $('zooms').hidden=clip||P.duration<=60&&!zoomed&&P.segments.every(s=>s.end-s.start>P.duration*.05);$('zoomout').disabled=!zoomed;$('zoomin').disabled=view[1]-view[0]<=20
+  $('zooms').hidden=clip||P.duration<=60&&!zoomed&&runs().every(s=>s.end-s.start>P.duration*.05);$('zoomout').disabled=!zoomed;$('zoomin').disabled=view[1]-view[0]<=20
   strip()
 }
 /* Small pictures along the time bar, from a second copy of the video that nobody sees. */
@@ -824,7 +840,7 @@ const frame=(at,use)=>filming=filming.then(async()=>{
 }).catch(()=>{})
 function strip(){
   const cv=$('film'),w=cv.clientWidth,h=cv.clientHeight,[a,b]=range()
-  const what=[P.id,video.src,w,a,b,step>1?JSON.stringify(P.segments):'',lang.length].join()
+  const what=[P.id,video.src,w,a,b,step>1?ends(P.segments):'',lang.length].join()
   if(!w||what===filmShown||!video.videoWidth||dragging)return
   filmShown=what;const run=++filmRun
   setTimeout(async()=>{
@@ -848,7 +864,7 @@ function zoom(k){const now=video.currentTime,w=clamp((view[1]-view[0])*k,Math.mi
 $('zoomin').onclick=()=>zoom(1/3);$('zoomout').onclick=()=>zoom(3)
 /* Bring a part into view, close enough to grab its ends. */
 function reveal(i=active){
-  const s=P.segments[i],d=s.end-s.start,w=view[1]-view[0]
+  const s=runOf(i),d=s.end-s.start,w=view[1]-view[0]
   if(P.duration<=60&&w>=P.duration-.01)return // a short video fits on the bar as it is
   if(d>=w*.12&&s.start>=view[0]&&s.end<=view[1])return
   const n=clamp(d<w*.12?d*4:Math.max(w,d*1.4),Math.min(20,P.duration),P.duration),a=clamp(s.start-(n-d)/2,0,P.duration-n);view=[a,a+n]
@@ -856,63 +872,53 @@ function reveal(i=active){
 $('whole').onpointerdown=e=>{const b=$('whole').getBoundingClientRect(),w=view[1]-view[0],at=clamp((e.clientX-b.left)/b.width,0,1)*P.duration,a=clamp(at-w/2,0,P.duration-w);view=[a,a+w];video.currentTime=at;marks();tick()}
 function drawSegments(){
   marks();if(step!==1)return
-  const several=P.segments.length>1,mess=P.segments.some((s,i)=>P.segments.some((o,j)=>j>i&&overlap(s,o)>.05))
-  $('segs').replaceChildren(...P.segments.map((s,i)=>{
+  const all=runs(),several=all.length>1,mess=all.some((s,i)=>all.some((o,j)=>j>i&&overlap(s,o)>.05))
+  $('segs').replaceChildren(...all.map((s,i)=>{
     const end=k=>el('span',{className:'row',style:'gap:5px'},el('span',{className:'dim',textContent:t(k==='start'?'first':'last')}),
-      el('button',{textContent:'−',title:t('earlier'),ariaLabel:`${t(k==='start'?'first':'last')}: ${t('earlier')}`,onclick:()=>nudge(i,k,-.5)}),
-      el('input',{type:'text',value:fmt(s[k]),ariaLabel:t(k==='start'?'first':'last'),onchange(){typed(i,k,this.value)}}),
-      el('button',{textContent:'+',title:t('later'),ariaLabel:`${t(k==='start'?'first':'last')}: ${t('later')}`,onclick:()=>nudge(i,k,.5)}))
-    return el('div',{className:'segrow'+(i===active&&several?' on':''),role:'group',ariaLabel:t('partn')(i+1),onclick(e){if(!e.target.closest('button,input')){active=i;video.currentTime=s.start;reveal();drawSegments()}}},
+      el('button',{textContent:'−',title:t('earlier'),ariaLabel:`${t(k==='start'?'first':'last')}: ${t('earlier')}`,onclick:()=>nudge(s.a,k,-.5)}),
+      el('input',{type:'text',value:fmt(s[k]),ariaLabel:t(k==='start'?'first':'last'),onchange(){typed(s.a,k,this.value)}}),
+      el('button',{textContent:'+',title:t('later'),ariaLabel:`${t(k==='start'?'first':'last')}: ${t('later')}`,onclick:()=>nudge(s.a,k,.5)}))
+    return el('div',{className:'segrow'+(active>=s.a&&active<=s.b&&several?' on':''),role:'group',ariaLabel:t('partn')(i+1),onclick(e){if(!e.target.closest('button,input')){active=s.a;video.currentTime=s.start;reveal();drawSegments()}}},
       several?el('b',{textContent:i+1}):null,end('start'),end('end'),el('span',{className:'time grow',textContent:`${secs(s.end-s.start)} ${t('sec')}`}),
-      several&&i?el('button',{textContent:'↑',title:t('up'),ariaLabel:t('up'),onclick(){remember('order');P.segments.splice(i-1,0,...P.segments.splice(i,1));active=i-1;changed()}}):null,
-      several?el('button',{textContent:t('remove'),ariaLabel:`${t('remove')}: ${t('partn')(i+1)}`,onclick(){remember('remove');P.segments.splice(i,1);active=clamp(active,0,P.segments.length-1);changed();toast(t('did').remove,true)}}):null)
+      several&&i?el('button',{textContent:'↑',title:t('up'),ariaLabel:t('up'),onclick(){remember('order');const to=all[i-1].a;P.segments.splice(to,0,...P.segments.splice(s.a,s.b-s.a+1));active=to;changed()}}):null,
+      several?el('button',{textContent:t('remove'),ariaLabel:`${t('remove')}: ${t('partn')(i+1)}`,onclick(){remember('remove');P.segments.splice(s.a,s.b-s.a+1);active=clamp(active,0,P.segments.length-1);changed();toast(t('did').remove,true)}}):null)
   }))
-  $('cuthint').textContent=untouched()?t('hint0'):halfway?t('hint1'):P.segments.length>1&&P.segments.slice(1).some(o=>overlap(P.segments[0],o)>.05&&P.segments[0].end-P.segments[0].start<8)?t('hookhint'):mess?t('overlap'):several?t('order'):t('hint2')
+  $('cuthint').textContent=untouched()?t('hint0'):halfway?t('hint1'):all.slice(1).some(o=>overlap(all[0],o)>.05&&all[0].end-all[0].start<8)?t('hookhint'):mess?t('overlap'):several?t('order'):t('hint2')
 }
 /* A typed time has to make sense, or nothing changes. */
 function typed(i,key,text){
-  const v=parseTime(text),s=P.segments[i],no=v===null?t('badtime'):v>P.duration+.05?t('beyond')(fmt(P.duration)):key==='end'&&v<s.start+.3?t('endafter')(fmt(s.start)):key==='start'&&v>s.end-.3&&!untouched()?t('startbefore')(fmt(s.end)):''
+  const v=parseTime(text),s=runOf(i),no=v===null?t('badtime'):v>P.duration+.05?t('beyond')(fmt(P.duration)):key==='end'&&v<s.start+.3?t('endafter')(fmt(s.start)):key==='start'&&v>s.end-.3&&!untouched()?t('startbefore')(fmt(s.end)):''
   if(no){steady(drawSegments);return toast(no)}
-  move(i,key,v);video.currentTime=key==='start'?P.segments[i].start:Math.max(P.segments[i].start,P.segments[i].end-.05)
+  move(i,key,v);const now=runOf(active);video.currentTime=key==='start'?now.start:Math.max(now.start,now.end-.05)
 }
 let halfway=false // the start was just set, and the end is still the program's guess
 function move(i,key,v,quiet){
-  const fresh=untouched(),s=P.segments[i],was=s.end-s.start;if(!quiet)remember(key);v=r2(clamp(v,0,P.duration));let lost=false
+  const fresh=untouched(),s=runOf(i),list=P.segments.slice(s.a,s.b+1);if(!quiet)remember(key);v=r2(clamp(v,0,P.duration));let lost=false
   if(key==='start'){s.start=Math.min(v,r2(P.duration-.3));if(fresh||s.end<=s.start+.2){lost=!fresh;s.end=wholeEnd(s.start,fresh?30:15)}}
   else{s.end=Math.max(v,.3);if(s.start>=s.end-.2||fresh&&s.end>60){lost=!fresh;s.start=r2(Math.max(0,s.end-(fresh?30:15)))}}
-  halfway=key==='start'&&(fresh||lost);active=i;reveal();changed()
+  P.segments.splice(s.a,list.length,...cut(list,s.start,s.end))
+  halfway=key==='start'&&(fresh||lost);active=s.a;reveal();changed()
   if(lost)toast(t('newpart'),true)
 }
 function nudge(i,key,d){
-  const s=P.segments[i],v=key==='start'?clamp(s.start+d,0,s.end-.3):clamp(s.end+d,s.start+.3,P.duration)
-  move(i,key,v);key==='start'?hear(s.start,Math.min(s.end,s.start+1.5)):hear(Math.max(s.start,s.end-1.5),s.end)
+  let s=runOf(i);const v=key==='start'?clamp(s.start+d,0,s.end-.3):clamp(s.end+d,s.start+.3,P.duration)
+  move(i,key,v);s=runOf(active);key==='start'?hear(s.start,Math.min(s.end,s.start+1.5)):hear(Math.max(s.start,s.end-1.5),s.end)
 }
 /* The part that a button means: the one under the playhead, or else the nearest one it can trim without replacing it. */
 function here(key){
-  const now=video.currentTime,on=s=>now>s.start&&now<s.end,all=[...P.segments.keys()],S=P.segments
-  if(S[active]&&on(S[active]))return active
-  const i=S.findIndex(on);if(i>=0)return i
-  const near=key==='end'?all.filter(i=>S[i].start<now).sort((a,b)=>S[b].start-S[a].start):all.filter(i=>S[i].end>now).sort((a,b)=>S[a].end-S[b].end)
-  return near[0]??active
+  const now=video.currentTime,on=s=>now>s.start&&now<s.end,all=runs(),mine=runOf(active);if(on(mine))return mine.a
+  const near=key==='end'?all.filter(s=>s.start<now).sort((a,b)=>b.start-a.start):all.filter(s=>s.end>now).sort((a,b)=>a.end-b.end)
+  return (all.find(on)||near[0]||mine).a
 }
-/* Parts that touch, because the boxes change there, look like one, so they are cut like one. */
-function trimHere(key){
-  const S=P.segments,now=video.currentTime,end=key==='end',i=here(key);let a=i,b=i;remember(key)
-  while(S[a-1]?.end===S[a].start)a--
-  while(S[b].end===S[b+1]?.start)b++
-  if(end?now<=S[a].start+.2:now>=S[b].end-.2){S.splice(a,b-a+1,{...S[end?a:b],start:S[a].start,end:S[b].end});return move(a,key,now,true)} // outside: a new part takes the place of all of them
-  // What lies beyond the new end goes. Next to a place where they touch, that is the new end.
-  const k=end?S.findLastIndex((s,j)=>j<=b&&j>=a&&now>s.start+.2):S.findIndex((s,j)=>j>=a&&j<=b&&now<s.end-.2),at=end?k<b&&now>S[k].end?S[k].end:now:k>a&&now<S[k].start?S[k].start:now
-  end?S.splice(k+1,b-k):S.splice(a,k-a);move(end?k:a,key,at,true)
-}
+const trimHere=key=>move(here(key),key,video.currentTime)
 $('setin').onclick=()=>trimHere('start')
 $('setout').onclick=()=>{video.pause();trimHere('end')}
 $('cutout').onclick=()=>{
-  const now=video.currentTime,i=P.segments.findIndex(s=>now>s.start+.3&&now<s.end-.8),j=P.segments.findIndex(s=>now>=s.start&&now<=s.end)
-  if(i<0&&j<0)return toast(t('cuthere'))
-  if(i<0){const k=now-P.segments[j].start<P.segments[j].end-now?'start':'end';if(P.segments[j].end-P.segments[j].start<.7||k==='start'&&now-P.segments[j].start<.05||k==='end'&&P.segments[j].end-now<.05)return toast(t('tooshort'));move(j,k,now);return toast(t(k==='start'?'movedstart':'movedend'),true)}
-  remember('cutout');const s=P.segments[i],to=r2(now+Math.min(3,(s.end-now)/2))
-  P.segments.splice(i,1,{...s,end:r2(now)},{...s,start:to});active=i+1;halfway=false;reveal();changed();toast(t('cutdone')(secs(to-r2(now))),true)
+  const now=video.currentTime,all=runs(),s=all.find(s=>now>s.start+.3&&now<s.end-.8),at=all.find(s=>now>=s.start&&now<=s.end)
+  if(!s&&!at)return toast(t('cuthere'))
+  if(!s){const k=now-at.start<at.end-now?'start':'end';if(at.end-at.start<.7||k==='start'&&now-at.start<.05||k==='end'&&at.end-now<.05)return toast(t('tooshort'));move(at.a,k,now);return toast(t(k==='start'?'movedstart':'movedend'),true)}
+  remember('cutout');const list=P.segments.slice(s.a,s.b+1),left=cut(list,s.start,r2(now)),right=cut(list,r2(now+Math.min(3,(s.end-now)/2)),s.end)
+  P.segments.splice(s.a,list.length,...left,...right);active=s.a+left.length;halfway=false;reveal();changed();toast(t('cutdone')(secs(right[0].start-left.at(-1).end)),true)
 }
 $('addseg').onclick=()=>{
   let a=video.currentTime;for(const s of [...P.segments].sort((x,y)=>x.start-y.start))if(a>=s.start-.05&&a<s.end)a=s.end+.5
@@ -969,17 +975,18 @@ function scrub(e){const v=timeAt(e);step===1?video.currentTime=v:goTo(v)}
 $('line').onpointerdown=e=>{
   if(step===1)playlist=-1;stopAt=null;$('line').setPointerCapture(e.pointerId)
   const g=e.target.closest('.grip')
-  if(g){video.pause();dragging={i:+g.dataset.i,key:g.dataset.grip,moved:false};active=dragging.i;e.preventDefault();return}
-  if(step===1){const v=timeAt(e),i=P.segments.findIndex(s=>v>=s.start&&v<=s.end);if(i>=0&&i!==active){active=i;drawSegments()}}
+  if(g){video.pause();const s=runOf(+g.dataset.i),list=P.segments.slice(s.a,s.b+1);dragging={a:s.a,count:list.length,list,key:g.dataset.grip,moved:false};active=s.a;e.preventDefault();return}
+  if(step===1){const v=timeAt(e),s=runs().find(s=>v>=s.start&&v<=s.end);if(s&&(active<s.a||active>s.b)){active=s.a;drawSegments()}}
   scrub(e)
 }
 $('line').onpointermove=e=>{
   if(!dragging){if(e.buttons)scrub(e);return}
   if(!dragging.moved){remember(dragging.key);dragging.moved=true}
-  const s=P.segments[dragging.i],near=(view[1]-view[0])/$('line').clientWidth*7;let v=timeAt(e)
+  const {a,list,key}=dragging,s={start:list[0].start,end:list.at(-1).end},near=(view[1]-view[0])/$('line').clientWidth*7;let v=timeAt(e)
   for(const c of P.cues){const edge=dragging.key==='start'?c.start-.08:c.end+.1;if(Math.abs(edge-v)<near)v=edge} // stick to where a sentence begins or ends
-  s[dragging.key]=r2(dragging.key==='start'?clamp(v,0,s.end-.3):clamp(v,s.start+.3,P.duration))
-  video.currentTime=dragging.key==='start'?s.start:Math.max(s.start,s.end-.05);halfway=false;drawSegments();summary()
+  s[key]=r2(key==='start'?clamp(v,0,s.end-.3):clamp(v,s.start+.3,P.duration))
+  const now=cut(list,s.start,s.end);P.segments.splice(a,dragging.count,...now);dragging.count=now.length // from what it was, so that a way back brings the boxes back
+  video.currentTime=key==='start'?s.start:Math.max(s.start,s.end-.05);halfway=false;drawSegments();summary()
 }
 $('line').onpointerup=$('line').onpointercancel=()=>{const d=dragging;dragging=null;if(d?.moved)changed();else if(d)drawSegments()}
 addEventListener('keydown',e=>{
@@ -1024,8 +1031,9 @@ const BOX={split:['scr_crop','cam_crop'],crop:['pic_crop'],fit:[]},OWN=['layout'
 const boxOf=(key,i=part)=>P.segments[i]?.[key]||P[key],layoutOf=(i=part)=>P.segments[i]?.layout||P.layout,lookOf=(i=part)=>P.segments[i]?.look||0
 const ownLook=s=>Object.fromEntries(OWN.filter(k=>s?.[k]).map(k=>[k,s[k]]))
 function looks(){const all=[];for(const s of P.segments)if(!s.look&&OWN.some(k=>s[k])){const k=JSON.stringify(OWN.map(k=>s[k]));if(!all.includes(k))all.push(k);s.look=1000+all.indexOf(k)}} // an agent made them
-function setBox(key,v){const look=lookOf();if(!look){P[key]=v;return touch(key)}for(const s of P.segments)if(s.look===look)s[key]=v;touch('segments')}
-function setLayout(v){if(!lookOf())for(const s of P.segments)if(s.look)s.layout??=P.layout;setBox('layout',v)} // the others keep theirs
+function setLook(key,v){const look=lookOf();if(!look){P[key]=v;return touch(key)}for(const s of P.segments)if(s.look===look)s[key]=v;touch('segments')}
+function setBox(key,v){keep();setLook(key,v)}
+function setLayout(v){if(!lookOf())for(const s of P.segments)if(s.look)s.layout??=P.layout;setLook('layout',v)} // the others keep theirs
 const mixedLooks=()=>P.segments.some((s,i)=>lookOf(i)!==lookOf(0))
 /* The part of the video that is shown in one piece, as shown() in render.py. */
 const piece=(ratio,layout,i)=>{if(layout!=='crop'||wideShape(ratio))return [0,0,P.width,P.height];const [x,y,w,h]=boxOf('pic_crop',i);return [x,y,w-w%2,h-h%2]}
@@ -1115,10 +1123,10 @@ function cropBox(key,kind){
   place()
   n.onpointerdown=e=>{
     e.preventDefault();n.focus({preventScroll:true});n.setPointerCapture(e.pointerId)
-    const from=now(),scale=P.width/$('stage').clientWidth,x0=e.clientX,y0=e.clientY,g=e.target.dataset?.g;let moved=false
+    const from=now(),scale=P.width/$('stage').clientWidth,x0=e.clientX,y0=e.clientY,g=e.target.dataset?.g;let moved=false;holding=true // nothing is drawn anew under the finger
     n.onpointermove=m=>{
       const dx=(m.clientX-x0)*scale,dy=(m.clientY-y0)*scale,[x,y,w,h]=from
-      if(!moved){if(Math.abs(dx)+Math.abs(dy)<2)return;remember('box');moved=holding=true}
+      if(!moved){if(Math.abs(dx)+Math.abs(dy)<2)return;remember('box');moved=true}
       if(g&&free)set(stretch(from,g,dx,dy))
       else if(g){const a=g.includes('w')?-dx:dx,b=(g[0]==='n'?-dy:dy)*W/H;set(size(from,g,Math.abs(a)>Math.abs(b)?a:b))}
       else set([clamp(x+dx,0,P.width-w),clamp(y+dy,0,P.height-h),w,h])
@@ -1219,42 +1227,42 @@ function edge(key){
   const at=key==='start'?Math.max(0,c.start-PAD,Math.min(c.start,prev?.end??0)):Math.min(P.duration,c.end+PAD,next?Math.max(c.end,next.start):1e9)
   let i=P.segments.findLastIndex(s=>holds(s,c))
   if(i<0||none||lone)i=lone?added:here(key)
-  else if(i>=lead){remember(key);const n=P.segments;P.segments=key==='start'?[...n.slice(0,lead),...n.slice(i)]:n.slice(0,i+1);i=key==='start'?lead:P.segments.length-1;move(i,key,at,true);pick(P.cues.indexOf(c));return toast(t(key==='start'?'cutbefore':'cutafter')(secs(total())),true)}
+  else if(i>=lead){remember(key);const n=P.segments,s=runOf(i);P.segments=key==='start'?[...n.slice(0,lead),...n.slice(Math.max(lead,s.a))]:n.slice(0,s.b+1);i=key==='start'?lead:P.segments.length-1;move(i,key,at,true);pick(P.cues.indexOf(c));return toast(t(key==='start'?'cutbefore':'cutafter')(secs(total())),true)}
   move(i,key,at);pick(P.cues.indexOf(c));if(Math.abs(total()-was)>.05)toast(t(key==='start'?'startset':'endset')(secs(total())),true)
 }
 $('fromhere').onclick=()=>edge('start')
 $('tohere').onclick=()=>edge('end')
 $('hook').onclick=()=>{const c=P.cues[picked];playFirst(c);if(step===1)pick(P.cues.indexOf(c))}
 function playFirst(c){
-  const next=P.cues[P.cues.indexOf(c)+1],s={...ownLook(P.segments.find(s=>holds(s,c))),start:r2(Math.max(0,c.start-PAD)),end:r2(Math.min(P.duration,c.end+PAD,Math.max(c.end,next?.start??1e9))),opens:true},now=P.segments[0]
-  if(Math.abs(now.start-s.start)<.4&&(now.end<=s.end+.3||P.segments.length<2)&&!untouched())return toast(t('hookalready'))
+  const next=P.cues[P.cues.indexOf(c)+1],s={...ownLook(P.segments.find(s=>holds(s,c))),start:r2(Math.max(0,c.start-PAD)),end:r2(Math.min(P.duration,c.end+PAD,Math.max(c.end,next?.start??1e9))),opens:true},[now,more]=runs()
+  if(Math.abs(now.start-s.start)<.4&&(now.end<=s.end+.3||!more)&&!untouched())return toast(t('hookalready'))
   remember('hook');if(untouched())P.segments=[];P.segments.unshift(s);active=0;halfway=false;changed();if(step>1)goTo(0);toast(t('hooked'),true)
 }
 const NEAR=1.5 // a rest longer than this is footage of its own: a game, music, a laugh
 /* Cut one line out: the part around it falls into two, without the short silence beside the line. */
 function drop(c){
-  const own=s=>!P.cues.some(x=>x!==c&&holds(s,x)),here=P.segments.filter(s=>overlap(c,s)>=.05)
+  const all=runs(),own=s=>!P.cues.some(x=>x!==c&&holds(s,x)),here=all.filter(s=>overlap(c,s)>=.05)
   const twice=here.length>1&&here.some(own),stays=here.every(own)?s=>s===here[0]:own,out=[] // it also opens the clip: that one stays
-  for(const s of P.segments){
-    if(overlap(c,s)<.05||twice&&stays(s)){out.push(s);continue}
-    const all=P.cues.filter(x=>x!==c),prev=all.filter(x=>x.start<c.start).at(-1),next=all.find(x=>x.start>=c.start)
+  for(const s of all){
+    const list=P.segments.slice(s.a,s.b+1);if(overlap(c,s)<.05||twice&&stays(s)){out.push(...list);continue}
+    const said=P.cues.filter(x=>x!==c),prev=said.filter(x=>x.start<c.start).at(-1),next=said.find(x=>x.start>=c.start)
     let a=c.start,b=c.end
     if(prev&&a-prev.end<NEAR)a=Math.min(a,Math.max(prev.end,prev.end+PAD))
     if(next&&next.start-b<NEAR)b=Math.max(b,next.start-PAD)
-    const left={...s,end:r2(a)},right={...s,start:r2(b)},worth=x=>x.end-x.start>=.3&&(x.end-x.start>NEAR||P.cues.some(y=>y!==c&&holds(x,y)))
-    for(const x of[left,right])if(worth(x))out.push(x)
+    const left={start:s.start,end:r2(a)},right={start:r2(b),end:s.end},worth=x=>x.end-x.start>=.3&&(x.end-x.start>NEAR||P.cues.some(y=>y!==c&&holds(x,y)))
+    for(const x of[left,right])if(worth(x))out.push(...cut(list,x.start,x.end))
   }
   if(!out.length){toast(t('keepone'));return paintScript()}
   remember('drop');P.segments=out;active=clamp(active,0,out.length-1);halfway=false;changed();toast(t(twice?'droppedonce':'dropped'),true)
 }
 /* Put a line in: a part of the story beside it grows, unless a line that was cut lies between them. Otherwise it is a part of its own. */
 function take(c){
-  const i=P.cues.indexOf(c),prev=P.cues[i-1],next=P.cues[i+1],S=P.segments,lead=openers(),long=i=>S[i].end-S[i].start
+  const i=P.cues.indexOf(c),prev=P.cues[i-1],next=P.cues[i+1],S=P.segments,lead=openers(),long=i=>runOf(i).end-runOf(i).start,first=i=>runOf(i).a===i,final=i=>runOf(i).b===i
   const s={start:r2(Math.max(0,c.start-PAD,Math.min(c.start,prev?.end??0))),end:r2(Math.min(P.duration,c.end+PAD,Math.max(c.end,next?.start??1e9)))}
   if(untouched()){remember('take');P.segments=[s];active=0;halfway=false;reveal();changed();return toast(t('onlythis'),true)}
   else{
     remember('take')
-    const all=[...S.keys()].filter(i=>i>=lead),gone=P.cues.filter(x=>x!==c&&!all.some(i=>holds(S[i],x))),clear=(a,b)=>!gone.some(x=>overlap(x,{start:a,end:b})>.05),L=all.filter(i=>S[i].start<c.start&&S[i].end<c.end&&S[i].end>c.start-2&&clear(S[i].end,c.start)),R=all.filter(i=>S[i].end>c.end&&S[i].start>c.start&&S[i].start<c.end+2&&clear(c.end,S[i].start)),both=L.find(i=>R.includes(i+1)),longest=x=>x.sort((a,b)=>long(b)-long(a))[0]
+    const all=[...S.keys()].filter(i=>i>=lead),gone=P.cues.filter(x=>x!==c&&!all.some(i=>holds(S[i],x))),clear=(a,b)=>!gone.some(x=>overlap(x,{start:a,end:b})>.05),L=all.filter(i=>final(i)&&S[i].start<c.start&&S[i].end<c.end&&S[i].end>c.start-2&&clear(S[i].end,c.start)),R=all.filter(i=>first(i)&&S[i].end>c.end&&S[i].start>c.start&&S[i].start<c.end+2&&clear(c.end,S[i].start)),both=L.find(i=>R.includes(i+1)),longest=x=>x.sort((a,b)=>long(b)-long(a))[0]
     if(both!==undefined&&S[both].look!==S[both+1].look)S[both].end=S[both+1].start // each keeps its boxes
     else if(both!==undefined)S.splice(both,2,{...S[both],end:S[both+1].end})
     else if(L.length){const x=S[longest(L)];x.end=Math.max(x.end,s.end)}
@@ -1268,13 +1276,14 @@ function take(c){
 const lasts=parts=>parts.reduce((all,s)=>all+s.end-s.start,0)
 /* How much of the shorter one of two choices is in the other one too, as in app.py. */
 const shared=(a,b)=>a.reduce((all,s)=>all+b.reduce((n,o)=>n+Math.max(0,overlap(s,o)),0),0)/Math.max(.001,Math.min(lasts(a),lasts(b)))
-const ideas=()=>P.ideas||[],byHand=x=>JSON.stringify(x.parts)!==JSON.stringify(P.segments)
+const ideas=()=>P.ideas||[],byHand=x=>ends(x.parts)!==ends(P.segments)
 const wasMade=(x,i)=>P.clips?.some(c=>c.idea===i&&shared(c.parts,x.parts))
 const inUse=()=>{const x=ideas()[P.idea];return x&&shared(x.parts,P.segments)?x:null}
 /* What somebody changed by hand in the one that is chosen waits there until they come back to it. */
-function setAside(){const x=inUse();if(x)x.mine=byHand(x)?P.segments:undefined}
+function setAside(){const x=inUse();if(x)x.mine=P.segments.some(s=>s.look>0)?P.segments:byHand(x)?unboxed():undefined}
 function takeIdea(x){
   setAside();P.idea=ideas().indexOf(x);P.segments=(x.mine||x.parts).map(s=>({...s}));P.title=x.title;P.title_for=[x.parts[0].start,x.parts[0].end]
+  if(P.boxed&&P.boxed!=='own'&&found())place(wish())
   P.picked=true;active=0;halfway=false;added=-1;shownFiles=null;video.currentTime=P.segments[0].start;reveal();touch('ideas','idea','segments','picked','title','title_for')
 }
 /* What to know about one of them: its title or first words, how long it is, where it is, and why the AI likes it. */
@@ -1616,19 +1625,84 @@ $('apply').onclick=()=>{
   $('aidialog').close();draw();if(step===1)showKept();toast(t('applied')(hits.length,found.length,fixes.length),true)
 }
 
+/* The boxes that the program sets by itself, where faces.py has found the streamer. `P.boxed` says who has set them: “own”
+   for the person, or else what the search was about. A `look` below zero belongs to a piece that the program has made. */
+let aiming=null,failed='',making='' // the search that is going on, what the last one could not do, and what a video is being made of: that stays as it was seen
+const tallest=()=>['9:16','3:4','1:1'].find(r=>P.formats.includes(r)) // boxes for it are fine for the others too
+const subject=()=>`${tallest()} ${ends(P.segments)}`,found=()=>P.found?.[subject()]
+/* How one piece looks if this layout is wanted. Where there is no camera window, there is nothing to split. */
+const shows=(l,v)=>v==='crop'&&(l.pic_crop||l.cam_crop)?{layout:'crop',pic_crop:l.pic_crop||l.cam_crop}:Object.fromEntries(['layout',...BOX[l.layout]].map(k=>[k,l[k]]))
+const fits=v=>v!=='fit'&&!!found()?.some(l=>shows(l,v).layout===v)
+const wish=()=>P.chosen?P.layout:fits('split')?'split':'fit'
+const unboxed=()=>runs().map(({a,start,end})=>({start,end,...(P.segments[a].opens?{opens:true}:{})}))
+/* Whether the boxes on screen are the program's work and right for this part, as far as it knows. */
+const aimed=()=>!!P.boxed&&P.boxed!=='own'&&(!!aiming||P.boxed===subject()&&(lookOf()<0||fits(layoutOf())))
+/* From now on the boxes are somebody's own work, and nothing moves them by itself. */
+function keep(){if(P.boxed==='own')return;P.boxed='own';for(const s of P.segments)if(s.look<0)s.look=-s.look;touch('boxed','segments');boxesFor=layoutOf()+lookOf();if(step===3)drawBoxHelp()}
+/* Set this layout, with the boxes that were found for it. A part falls into pieces where the camera window changes. */
+function place(v){
+  const set=(k,x)=>{if(JSON.stringify(P[k])!==JSON.stringify(x)){P[k]=x;touch(k)}},looks=[...found()||[]],all=runs(),n=all.findIndex(s=>part<=s.b),first=fits(v)&&JSON.stringify(shows(looks.find(l=>shows(l,v).layout===v),v)),kinds=[first]
+  for(const k of['cam_crop','scr_crop','pic_crop']){const l=looks.find(l=>l[k]||k==='pic_crop'&&l.cam_crop);if(l)set(k,l[k]||l.cam_crop)}
+  if(first)set('segments',unboxed().flatMap(({start,end,...more})=>{
+    const out=[]
+    do{
+      const l=looks.shift(),x=shows(l,v),kind=JSON.stringify(x);if(!kinds.includes(kind))kinds.push(kind);const look=-kinds.indexOf(kind),last=out.at(-1);if(x.layout===v)delete x.layout
+      if(last&&(last.look||0)===look)last.end=l.end;else out.push({...more,start:l.start,end:l.end,...(look?{...x,look}:{})})
+    }while(looks.length&&out.at(-1).end<end)
+    return out
+  }));else if(P.segments.some(s=>s.look))set('segments',unboxed())
+  set('layout',v);if(found())set('boxed',subject())
+  const s=runs()[n];if(!s)return;part=s.a;while(part<s.b&&P.segments[part].end<=video.currentTime)part++
+  active=s.a;added=-1;if(playlist>=0)playlist=part
+}
+/* It starts by itself, unless somebody has set the boxes, has taken these back, or has made a video of this part. */
+function aim(){
+  const free=S.faces&&P.width>P.height&&tallest()&&P.boxed!=='own'&&(P.boxed||!P.declined)&&total()<600&&!P.clips?.some(c=>(c.idea??null)===(P.idea??null)&&shared(c.parts,P.segments)>.5),k=free&&subject()
+  if(!free||P.boxed===k||exporting&&making===k)return
+  if(!found()){if(aiming?.about!==k&&failed!==k)seek();return}
+  const v=wish(),was=shot(),news=!P.boxed&&fits(v)&&past.at(-1)?.what!=='same';place(v) // later changes of the part belong to the change that somebody made
+  if(news){remember('auto',was);toast(t(v==='crop'?'aimedcrop':'aimed'),true)}
+}
+function seek(asked){
+  const p=P,job=aiming={asked,about:subject(),text:''},tell=text=>{job.text=text;if(P===p&&step===3)drawAim()}
+  return job.done=(async()=>{
+    tell(tr('looking for the face 0%'))
+    try{
+      const {job:id}=await api(`/api/project/${p.id}/faces`,{parts:runs().map(s=>[s.start,s.end]),ratio:tallest(),about:job.about})
+      for(;;){
+        const j=await api('/api/job/'+encodeURIComponent(id));if(aiming!==job||P!==p)return
+        if(j.state==='done'&&j.result[job.about]){p.found={...p.found,...j.result};break}
+        if(j.state!=='running')throw Error(j.error) // or another tab has asked about something else
+        tell(tr(j.message)||job.text);await rest(250)
+      }
+    }catch{if(aiming===job)failed=job.about}finally{if(aiming===job)aiming=null}
+    if(P===p&&step>1&&!$('cues').contains(document.activeElement))steady(draw) // not while somebody is typing
+  })()
+}
+function drawAim(){$('aiming').textContent=aiming&&!aiming.asked?aiming.text:'';$('findface').disabled=!!aiming;$('findface').textContent=aiming?.asked?aiming.text:t('aim')}
+$('findface').onclick=async()=>{
+  const p=P;failed='';$('toast').hidden=true;if(!found()){await seek(true);if(P!==p||aiming)return}
+  if(!found())return failed?toast(t('aimfail')):null
+  if(P.boxed===subject()&&aimed())return // aim() was faster
+  const v=P.layout==='fit'?layoutOf():P.layout;if(!fits(v))return toast(t(fits('crop')?'nowindow':'nobody'))
+  const was=shot();place(v);remember('auto',was);P.declined=false;touch('declined');draw();toast(t(v==='crop'?'aimedcrop':'aimed'),true)
+}
+
 /* Step 3: where it goes and how it looks */
 /* “Same as last time”: the look of the clip that was finished last in another project. Only offered if one would see a change. */
 let last=null
+/* The picture is not taken from there if the streamer was found in this video, or may still be. */
+const knows=()=>!!aiming||fits('crop')
 function drawSame(){
-  const is=(a,b)=>JSON.stringify(a)===JSON.stringify(b),tall=last?.formats.some(r=>!wideShape(r)),boxes=tall?BOX[last.layout].filter(k=>last[k]):[],two=translated()
+  const is=(a,b)=>JSON.stringify(a)===JSON.stringify(b),tall=!knows()&&last?.formats.some(r=>!wideShape(r)),boxes=tall?BOX[last.layout].filter(k=>last[k]):[],two=translated()
   const news=last&&!P.outputs?.length&&(!is([...last.formats].sort(),[...P.formats].sort())||tall&&last.layout!==layoutOf()||boxes.some(k=>!is(last[k],boxOf(k)))||P.cues.length&&last.size!==(P.size||'normal')||two&&(last.swap!==!!P.swap||last.single!==!!P.single))
   $('same').hidden=!news;if(!news)return
   $('same').firstElementChild.textContent=t('samelook')([...last.formats.map(shapeName),tall&&t(last.layout),t('letters')(t('size_'+last.size)),two&&t(last.single?'look3':last.swap?'look1':'look2'),boxes.length&&t('sameboxes')].filter(Boolean).join(' · '))
 }
 $('same').lastElementChild.onclick=()=>{
-  const {formats,layout,size,swap,single}=last,tall=formats.find(r=>!wideShape(r));remember('same')
+  const {formats,layout,size,swap,single}=last,tall=formats.find(r=>!wideShape(r)),picture=tall&&!knows();remember('same')
   Object.assign(P,{formats:[...formats],size,swap,single});touch('formats','size','swap','single');many=many||formats.length>1;shape=tall||formats[0]
-  if(tall){setLayout(layout);for(const k of BOX[layout])if(last[k])setBox(k,last[k])}
+  if(picture){setLayout(layout);P.chosen=true;touch('chosen');for(const k of BOX[layout])if(last[k])setBox(k,last[k])}
   draw();toast(t('did').same,true)
 }
 function drawFormats(){
@@ -1652,26 +1726,27 @@ function drawLayout(){
   const see=layoutShape(),mixed=see&&P.formats.some(wideShape);$('wideonly').hidden=!!see&&!mixed;$('wideonly').className=see?'dim':'status';$('wideonly').textContent=t(see?'widetoo':'wideonly');$('layouts').hidden=!see
   if(see)$('layouts').replaceChildren(...['split','fit','crop'].map(v=>{
     const cv=el('canvas');cv.dataset.layout=v;const [w,h]=S.sizes[see];cv.style.aspectRatio=w/h
-    const black=v==='fit'&&P.width/P.height>w/h*1.15
-    return el('label',{},el('input',{type:'radio',name:'layout',value:v,onchange(){remember('layout');setLayout(v);shape=see;steady(draw);if(v!=='fit')$('boxhelp').scrollIntoView({block:'nearest',behavior:'smooth'})}}),cv,el('b',{textContent:t(v)}),el('span',{className:'dim',textContent:v==='split'?t('splitfor'):v==='crop'?t('cropfor'):black?t('fitblack'):''}))
+    const black=v==='fit'&&P.width/P.height>w/h*1.15,tip=v==='crop'&&fits(v)&&!fits('split')&&layoutOf()!==v
+    return el('label',{},el('input',{type:'radio',name:'layout',value:v,onchange(){remember('layout');P.chosen=true;touch('chosen');if(lookOf()&&v===P.layout)keep();P.boxed==='own'?setLayout(v):place(v);shape=see;steady(draw);if(v!=='fit')$('boxhelp').scrollIntoView({block:'nearest',behavior:'smooth'})}}),cv,el('b',{},t(v),tip?el('span',{className:'tag',textContent:t('suggested')}):null),el('span',{className:'dim',textContent:v==='split'?t('splitfor'):tip?t('cropwhy'):v==='crop'?t('cropfor'):black?t('fitblack'):''}))
   }))
   $('corners').replaceChildren(...['tl','tr','bl','br'].map(c=>el('button',{className:c,title:t(c),ariaLabel:t(c),onclick:()=>corner(c)})));drawBoxHelp();drawPeeks()
 }
 /* What there is to do about the boxes at this moment of the clip. */
 function drawBoxHelp(){
-  const see=layoutShape(),look=layoutOf(),first=P.segments.findIndex(s=>(s.look||0)===lookOf())
-  $('boxhelp').hidden=!see||!BOX[look].length;$('cornerrow').hidden=look!=='split';$('boxtext').textContent=t(look==='crop'?'boxhelp2':'boxhelp');$('samebox').hidden=!lookOf()||first<1;markCorner();drawSame()
-  document.querySelectorAll('#layouts input').forEach(n=>n.checked=n.value===look);$('onlyhere').hidden=!see||!mixedLooks()
+  const see=layoutShape(),look=layoutOf(),first=P.segments.findIndex(s=>(s.look||0)===lookOf()),auto=aimed(),mixed=mixedLooks()
+  $('boxhelp').hidden=!see||!BOX[look].length&&!(auto&&mixed);$('cornerrow').hidden=look!=='split'||auto;$('boxtext').textContent=t(auto?mixed?'follows':'aimedhelp':look==='crop'?'boxhelp2':'boxhelp');$('findface').hidden=!S.faces||P.width<=P.height||auto;drawAim();$('samebox').hidden=!lookOf()||first<1;markCorner();drawSame()
+  document.querySelectorAll('#layouts input').forEach(n=>n.checked=n.value===look);$('onlyhere').hidden=!see||!mixed||auto
 }
 /* Six moments of the clip, drawn from frames that are fetched once: a face that has left its box is seen at a glance. */
 let peeks=[],peekOf=''
 function drawPeeks(){
   const see=layoutShape(),on=see&&P.segments.some((s,i)=>BOX[layoutOf(i)].length);$('peekbox').hidden=!on;if(!on)return
-  const what=JSON.stringify([P.id,video.src,P.segments.map(s=>[s.start,s.end])])
+  const what=JSON.stringify([P.id,video.src,ends(P.segments)])
   if(what!==peekOf){
     peekOf=what;const mine=peeks=[...Array(6).keys()].map(k=>{const v=(k+.5)/6*total(),[at,i]=toSource(v);return {v,at,i,pic:null}})
     for(const x of mine)frame(x.at,()=>{if(peeks!==mine)return;const c=x.pic=el('canvas'),k=Math.min(1,720/film.videoWidth);c.width=film.videoWidth*k;c.height=film.videoHeight*k;c.getContext('2d').drawImage(film,0,0,c.width,c.height);if(step===3)paintPeeks()})
   }
+  for(const x of peeks)x.i=toSource(x.v)[1] // the same moment may belong to another piece by now
   $('peeks').replaceChildren(...peeks.map(x=>{const cv=el('canvas',{peek:x}),[w,h]=S.sizes[see];cv.style.aspectRatio=w/h;return el('button',{ariaLabel:brief(x.v),onclick(){video.pause();goTo(x.v)}},cv,el('small',{className:'time',textContent:brief(x.v)}))}));paintPeeks()
 }
 function paintPeeks(){
@@ -1682,7 +1757,7 @@ function paintPeeks(){
 $('newbox').onclick=()=>{
   const S=P.segments,i=part,s=S[i],at=r2(video.currentTime),starts=at-s.start<.3;if(starts&&(!i||lookOf(i)!==lookOf(i-1)))return toast(t('boxstart'))
   if(!starts&&s.end-at<.3)return toast(t('boxend'))
-  remember('newbox');const was=lookOf(i),look=Math.max(0,...S.map(s=>s.look||0))+1,from=starts?i:i+1,have=OWN.slice(1,4).map(k=>[k,boxOf(k,i)])
+  remember('newbox');keep();const was=lookOf(i),look=Math.max(0,...S.map(s=>s.look||0))+1,from=starts?i:i+1,have=OWN.slice(1,4).map(k=>[k,boxOf(k,i)])
   if(!starts)S.splice(i,1,{...s,end:at},{...s,start:at})
   for(let j=from;j<S.length&&lookOf(j)===was;j++)Object.assign(S[j],Object.fromEntries(have.map(([k,v])=>[k,[...v]])),{look})
   part=from;P.picked=true;touch('segments','picked');shape=layoutShape();draw();toast(t('newboxed'),true)
@@ -1692,7 +1767,7 @@ $('samebox').onclick=()=>{
   const S=P.segments,look=lookOf(),i=S.findIndex(s=>s.look===look);if(i<1)return
   remember('samebox');for(const s of S)if(s.look===look){OWN.forEach(k=>delete s[k]);Object.assign(s,ownLook(S[i-1]))}
   if(S[i-1].end===S[i].start)S.splice(i-1,2,{...S[i-1],end:S[i].end})
-  part=i-1;active=clamp(active,0,S.length-1);touch('segments');draw();toast(t('did').samebox,true)
+  keep();part=i-1;active=clamp(active,0,S.length-1);touch('segments');draw();toast(t('did').samebox,true)
 }
 
 /* Step 4: check, make, save */
@@ -1781,7 +1856,7 @@ async function make(){
   if(p.clips?.length)okayed=new Set(['subs','tr']) // they made it like this before
   if(!p.cues.some(held)&&p.has_audio&&!okayed.has('subs')){const a=await ask(t('asknosubs'),t('addsubs'),t('without'));if(a===null)return;once('subs');if(a)return show(2)}
   else if(foreign()&&p.cues.some(held)&&!okayed.has('tr')){const a=await ask(t('askforeign'),t('addtr'),t('without2'));if(a===null)return;once('tr');if(a){show(2);return openAi('tr')}}
-  video.pause();$('final').removeAttribute('src');$('final').load();delete $('final').dataset.of;exporting=true;draw();$('right').scrollTop=0;say('exportstatus',t('working'),false,true)
+  video.pause();$('final').removeAttribute('src');$('final').load();delete $('final').dataset.of;making=subject();aiming=null;exporting=true;draw();$('right').scrollTop=0;say('exportstatus',t('working'),false,true)
   try{await previewing;await save();await api(`/api/project/${p.id}/export`,{by:ME,base:p.revs||{}});await wait(p.id,'exportstatus',()=>P===p);await finished(p)}
   catch(e){if(P===p){if(e.conflict)changedElsewhere(e);say('exportstatus',e.message,e.message!==t('stopped'))}}
   if(P===p&&exporting){exporting=false;step===4?draw():summary()}

@@ -36,6 +36,18 @@ def test_wrapped_lines_and_translations_are_told_apart():
     assert srt.parse("1\n00:00:01,000 --> 00:00:02,000\n1 < 2 and 3 > 2\n")[0].lines == ("1 < 2 and 3 > 2",)
 
 
+def test_a_line_over_a_change_of_boxes_is_written_once():
+    def cues(second_start, second_text="long"):
+        shots = [
+            {"start": 0, "end": 2, "layout": "fit", "subs": [{"start": 1, "end": 2, "text": "long"}]},
+            {"start": second_start, "end": 5, "layout": "fit", "subs": [{"start": 0, "end": 0.5, "text": second_text}]},
+        ]
+        return [(c.start, c.end) for c in srt.from_spec(parse_spec({"id": "a", "src": "v.mp4", "shots": shots}))]
+
+    assert cues(2) == [(1.0, 2.5)]
+    assert cues(3) == cues(2, "other") == [(1.0, 2.0), (2.0, 2.5)]  # a jump in the video, or another line
+
+
 def test_second_shot_is_offset_by_whole_frames():
     shot = {
         "start": 0,

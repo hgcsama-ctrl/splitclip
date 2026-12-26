@@ -69,6 +69,12 @@ Silero VAD, which finds the parts with speech (in lib\faster_whisper\assets) - M
 https://github.com/snakers4/silero-vad
 
 
+Face model
+----------
+YuNet by Shiqi Yu, from the model zoo of OpenCV (in lib\splitclip) - MIT: licenses\yunet.txt
+https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet
+
+
 Microsoft Visual C++ runtime - Microsoft's own terms
 ----------------------------------------------------
 The files msvcp140*.dll, vcruntime140*.dll and concrt140.dll in the python folder. (c) Microsoft Corporation.

@@ -9,7 +9,7 @@ If `splitclip` is missing or doesn't know `brief`, use `uvx --python 3.12 --from
 
 1. `splitclip brief <file or URL>` prints the transcript. Add `--language zh` (or another code) when you know it. Only download videos the user has the right to use, and ask for a file if the site refuses. Listening takes a while, so for more than a few minutes of video run it in the background.
 2. Choose the moment: open on the strongest line, end on the punchline, keep one topic, 20 to 60 seconds unless the user asked for another length. In a video of over two minutes, ask for that part with `--from` and `--to`: this prints its lines, a picture and how to answer.
-3. Look at the picture once. If it shows a camera box and a screen, use `CAM` and `SCREEN`, and for one person in a wide picture `BOX`, or tall clips will be mostly black. The ruler gives the numbers. If the small pictures differ, give each `CUT` line its own boxes.
+3. Look at the picture once. If `brief` ends with boxes, copy them into your answer, and change a number only if the picture shows that it is wrong. If they stand on `CUT` lines, the picture changes at those seconds, so split your cut there too. If there are none and the picture shows a camera box and a screen, use `CAM` and `SCREEN`, and for one person in a wide picture `BOX`, or tall clips will be mostly black. The ruler gives the numbers. If the small pictures differ, give each `CUT` line its own boxes.
 4. Write the answer and render it in one command. `--for` takes tiktok, shorts, reels, douyin, channels, kuaishou, xiaohongshu, bilibili, youtube or x, or a ratio such as 9:16, and can be repeated. For more clips from the same video, run `cut` again with another `--name`:
 
    ```bash

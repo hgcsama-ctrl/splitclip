@@ -13,9 +13,9 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import __version__, app, icon
+from . import __version__, app, faces, icon
 from .audit import audit, checkup
-from .brief import CUT, brief, clips_in, clock, cut, describe, for_editor
+from .brief import CUT, brief, clips_in, clock, cut, describe, end_of, for_editor
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
@@ -26,7 +26,7 @@ from .skill import install_skill, skill_text
 from .spec import SpecError, check_sources, load_spec
 from .speech import MODEL_ENV
 
-COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "ingest", "validate", "render", "audit", "skill")
+COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "faces", "ingest", "validate", "render", "audit", "skill")
 
 
 def _log(message: str) -> None:
@@ -99,6 +99,17 @@ def _cut(args: argparse.Namespace) -> int:
     result = cut(args.folder, answer, ratios, args.out, name)
     _emit(result, args.json, describe(result))
     return int(bool(result.problems))
+
+
+def _faces(args: argparse.Namespace) -> int:
+    if not faces.ready():
+        raise SplitclipError('The face finder is missing: pip install "splitclip[all]"')
+    info = probe(args.video)
+    part = (args.first, min(end_of(info, args.first, args.last), info.duration))
+    log = _log if sys.stderr.isatty() else lambda _: None  # it takes seconds, and an agent pays for every line
+    looks = faces.looks(args.video, info, [part], resolve(args.format), log)
+    _emit(looks, args.json, "\n".join(map(faces.line, looks)))
+    return 0
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -292,6 +303,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", help="file name for the clip, to make several from one video")
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
     platforms(p)
+
+    p = command("faces", _faces, "find the camera window or the person, and print CUT lines with the boxes")
+    p.add_argument("video", type=Path, help="video file")
+    p.add_argument("--from", dest="first", type=clock, default=0.0, metavar="SECONDS", help="start here")
+    p.add_argument("--to", dest="last", type=clock, metavar="SECONDS", help="stop here")
+    p.add_argument(
+        "--for", dest="format", type=str.lower, default="9:16", metavar="PLATFORM", choices=CHOICES,
+        help="shape of the clip, by platform or ratio (default: 9:16)",
+    )  # fmt: skip
 
     p = command("ingest", _ingest, "transcribe a video and write a starter spec")
     p.add_argument("source", help="video file, or a URL (needs yt-dlp)")

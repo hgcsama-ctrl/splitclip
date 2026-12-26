@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 from importlib.resources import files
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,14 +21,17 @@ from splitclip.app import (
     MIRROR,
     RUNNING,
     Server,
+    Studio,
     _already_open,
     _ask,
     _first_words,
+    _fresh,
     _replace,
+    _shared,
     build_spec,
     serve,
 )  # fmt: skip
-from splitclip.errors import SplitclipError
+from splitclip.errors import Conflict, SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
 from splitclip.spec import parse_spec
@@ -283,7 +287,8 @@ def test_upload_edit_and_export(client, demo_dir):
     assert client.json(f"/api/project/{pid}/save", {"segments": edits["segments"]})["fresh"]
     studio = client.server.studio
     old = studio.load(pid)
-    del old["made"]  # a project from before 0.4
+    for key in ("made", "clips", "clip"):  # a project from before 0.4
+        del old[key]
     studio.save(old)
     assert client.json(f"/api/project/{pid}")["fresh"]
     assert not client.json(f"/api/project/{pid}/save", {"size": "huge"})["fresh"]
@@ -295,6 +300,115 @@ def test_upload_edit_and_export(client, demo_dir):
     )
     client.json(f"/api/project/{pid}/delete", {})
     assert not folder.exists() and client.json("/api/state")["projects"] == []
+
+
+@pytest.fixture
+def studio(tmp_path, monkeypatch):
+    """A project of 200 seconds, and a stand-in for ffmpeg that writes down what it was asked for."""
+
+    def write(spec, out, log, ratio, name):
+        out.mkdir(parents=True, exist_ok=True)
+        made = {"video": out / f"{name}.mp4", "srt": out / f"{name}.srt", "cover": out / f"{name}.jpg"}
+        for file in made.values():
+            file.write_text(f"{spec.shots[0].start:g}", encoding="utf-8")
+        return SimpleNamespace(**made, duration=spec.duration)
+
+    monkeypatch.setattr("splitclip.app.render", write)
+    monkeypatch.setattr("splitclip.app.render_clean", lambda *a: [write(*a).video])
+    monkeypatch.setattr("splitclip.app.audit", lambda _: SimpleNamespace(problems=["subtitle file has no cues"]))
+    studio = Studio(tmp_path)
+    (tmp_path / "talk").mkdir()
+    more = {"id": "talk", "duration": 200.0, "has_audio": True, "formats": ["9:16"], "outputs": []}
+    studio.save(PROJECT | more | {"segments": [{"start": 10.0, "end": 40.0}]})
+    return studio
+
+
+def make(studio, job="export", **changes):
+    studio.update("talk", changes)
+    getattr(studio, job)("talk")
+    return finished(studio)
+
+
+def finished(studio):
+    while studio.job("talk")["state"] == "running":
+        time.sleep(0.01)
+    assert studio.job("talk")["state"] == "done", studio.job("talk")["error"]
+    return studio.load("talk")
+
+
+def test_every_moment_of_a_video_keeps_its_finished_clip(studio):
+    out = studio.root / "talk" / "out"
+    second = {"segments": [{"start": 100.0, "end": 130.0}], "idea": 1, "title": "B", "title_for": [100, 130]}
+    first = {"segments": [{"start": 10.0, "end": 40.0}], "idea": 0, "title": "A", "title_for": [10, 40]}
+    make(studio, **first)
+    make(studio, "clean")
+    chosen = studio.update("talk", second)
+    assert (chosen["outputs"], chosen["clip"], _fresh(chosen)) == ([], 0, True)  # nothing was made from this one yet
+    with pytest.raises(SplitclipError, match="not been made"):
+        studio.clean("talk")
+    both = make(studio)
+    assert [(c["n"], c["idea"], c["title"], c["outputs"][0]["video"]) for c in both["clips"]] == [
+        (1, 0, "A", "talk-9x16.mp4"),
+        (2, 1, "B", "talk-2-9x16.mp4"),
+    ]
+    make(studio, "clean")
+    words = {f.relative_to(out).as_posix(): f.read_text(encoding="utf-8") for f in out.rglob("*.mp4")}
+    assert words == {
+        "talk-9x16.mp4": "10", "talk-2-9x16.mp4": "100",
+        "clean/talk-9x16.mp4": "10", "clean-2/talk-2-9x16.mp4": "100",
+    }  # fmt: skip
+
+    # Back at the first one, its clip is there as it was. With other ends it is the same clip in a new version.
+    back = studio.update("talk", first)
+    assert (back["outputs"][0]["video"], back["takes"], _fresh(back)) == ("talk-9x16.mp4", 1, True)
+    longer = studio.update("talk", {"segments": [{"start": 8.0, "end": 60.0}]})
+    assert longer["clip"] == 1 and not _fresh(longer)
+    again = make(studio)
+    assert [(c["n"], c["takes"], c["parts"][0]["start"]) for c in again["clips"]] == [(1, 2, 8.0), (2, 1, 100.0)]
+    assert (out / "talk-9x16.mp4").read_text() == "8" and (out / "talk-2-9x16.mp4").read_text() == "100"
+    assert not (out / "clean").exists() and (out / "clean-2").exists()  # only what was made from the old version
+
+    # Two suggestions that share most of their time are still two clips.
+    assert studio.update("talk", {"segments": [{"start": 20.0, "end": 60.0}], "idea": 2})["clip"] == 0
+
+
+def test_a_clip_that_is_done_while_another_moment_is_chosen(studio, monkeypatch):
+    go = threading.Event()
+    render = sys.modules["splitclip.app"].render
+    monkeypatch.setattr("splitclip.app.render", lambda *a: go.wait(5) and render(*a))
+    studio.export("talk")
+    studio.update("talk", {"segments": [{"start": 100.0, "end": 130.0}]})
+    go.set()
+    now = finished(studio)
+    assert now["outputs"] == [] and [c["n"] for c in now["clips"]] == [1]  # kept, but not shown as made from this one
+
+
+def test_suggestions_do_not_make_a_clip_old(studio):
+    assert _fresh(make(studio))
+    ideas = [{"title": "A", "why": "B", "parts": [{"start": 60.0, "end": 90.0}]}]
+    saved = studio.update("talk", {"ideas": ideas, "title": "C"}, by="one")
+    assert _fresh(saved) and saved["ideas"] == ideas and len(saved["outputs"]) == 1
+    with pytest.raises(Conflict):  # another tab does not know them yet
+        studio.update("talk", {"ideas": []}, base={"ideas": 0}, by="two")
+
+
+def test_a_project_from_before_there_were_several_clips(studio):
+    old = make(studio)
+    for key in ("clips", "clip"):
+        del old[key]
+    studio.save(old)
+    assert _fresh(studio.load("talk")) and len(studio.load("talk")["clips"]) == 1
+    studio.update("talk", {"segments": [{"start": 100.0, "end": 130.0}]})
+    assert [c["outputs"][0]["video"] for c in make(studio)["clips"]] == ["talk-9x16.mp4", "talk-2-9x16.mp4"]
+
+
+def test_how_much_two_choices_share():
+    def share(a, b):
+        return _shared(*([{"start": s, "end": e} for s, e in parts] for parts in (a, b)))
+
+    assert share([(0, 10)], [(10, 20)]) == 0
+    assert share([(0, 10)], [(2, 4)]) == 1  # one inside the other
+    assert share([(0, 10), (20, 30)], [(5, 25)]) == 0.5
 
 
 @pytest.mark.ffmpeg

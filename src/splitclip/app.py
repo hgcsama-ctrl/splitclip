@@ -62,7 +62,7 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
 )
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
-    "picked", "numbered", "language", "heard", "title", "title_for",
+    "picked", "numbered", "language", "heard", "title", "title_for", "ideas", "idea",
 )  # fmt: skip
 BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000
@@ -168,6 +168,28 @@ def _fresh(project: dict[str, Any]) -> bool:
     return "made" not in project or project["made"] == json.loads(json.dumps(_content(project)))
 
 
+def _shared(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> float:
+    """How much of the shorter one of two choices from a video is in the other one too, as in editor.html."""
+    lengths = [sum(s["end"] - s["start"] for s in parts) for parts in (a, b)]
+    both = sum(max(0.0, min(s["end"], o["end"]) - max(s["start"], o["start"])) for s in a for o in b)
+    return both / max(0.001, min(lengths))
+
+
+def _settle(project: dict[str, Any]) -> None:
+    """Every moment of the video has finished files of its own. Bring up those of the one that is chosen now."""
+    clip: dict[str, Any] = {"n": 0, "outputs": [], "takes": 0}
+    for made in project.get("clips", []):
+        if made["idea"] == project.get("idea") and _shared(made["parts"], project["segments"]) > 0.5:
+            clip = made
+    project.pop("made", None)
+    project |= {k: clip[k] for k in ("outputs", "takes", "made") if k in clip} | {"clip": clip["n"]}
+
+
+def _nth(name: str, clip: int) -> str:
+    """The first clip of a video has the plain names. The others have a number, so that they never replace it."""
+    return name if clip < 2 else f"{name}-{clip}"
+
+
 def _check(project: dict[str, Any], base: dict[str, int] | None, by: str, fields: Iterable[str]) -> None:
     """Stop when somebody other than page `by` has changed one of these fields since that page read them."""
     revs, authors = project.get("revs", {}), project.get("by", {})
@@ -249,7 +271,13 @@ class Studio:
         return self.root / pid
 
     def load(self, pid: str) -> dict[str, Any]:
-        return json.loads((self.folder(pid) / "project.json").read_text(encoding="utf-8"))
+        project = json.loads((self.folder(pid) / "project.json").read_text(encoding="utf-8"))
+        if project.get("outputs") and "clips" not in project:  # before 0.7 there was one finished clip at a time
+            made = project.setdefault("made", json.loads(json.dumps(_content(project))))
+            parts = [{"start": s["start"], "end": s["end"]} for s in made[0]["shots"]]
+            first = {"n": 1, "idea": None, "title": "", "parts": parts, "outputs": project["outputs"]}
+            project |= {"clip": 1, "clips": [first | {"made": made, "takes": project.get("takes", 1)}]}
+        return project
 
     def save(self, project: dict[str, Any]) -> None:
         path = self.root / project["id"] / "project.json"
@@ -267,8 +295,6 @@ class Studio:
         """
         with self.lock:
             project = self.load(pid)
-            if project.get("outputs") and "made" not in project:  # from before splitclip kept track of this
-                project["made"] = json.loads(json.dumps(_content(project)))
             changes = {k: v for k, v in changes.items() if k in allowed}
             _check(project, base, by, changes)
             if (job := self.jobs.get(pid, {})).get("rows") and "cues" in changes and seen is not None:
@@ -281,6 +307,8 @@ class Studio:
             project |= changes
             revs |= {k: revs.get(k, 0) + 1 for k in changes}
             project["by"] = project.get("by", {}) | dict.fromkeys(changes, by)
+            if changes.keys() & {"segments", "idea", "clips"}:
+                _settle(project)
             self.save(project)
         return project
 
@@ -535,7 +563,7 @@ class Studio:
 
     def export(self, pid: str, base: dict[str, int] | None = None, by: str = "") -> None:
         project, folder = self.load(pid), self.folder(pid)
-        _check(project, base, by, (k for k in EDITABLE if k not in ("numbered", "language")))
+        _check(project, base, by, (k for k in EDITABLE if k not in ("numbered", "language", "ideas")))
         ratios = list(dict.fromkeys(resolve(f) for f in project["formats"]))
         if not ratios:
             raise SplitclipError("Choose at least one platform")
@@ -544,6 +572,8 @@ class Studio:
         if spec.cover_at is None and (cover := _first_words(spec)) is not None:
             data["cover_at"] = cover
             spec = parse_spec(data, folder)
+        clips = project.get("clips", [])
+        clip = project.get("clip") or 1 + max((c["n"] for c in clips), default=0)
 
         def work(log: Callable[[str], None]) -> list[dict[str, Any]]:
             # Finished files change places with the old ones all at once, so that a stopped job leaves no mixture.
@@ -555,7 +585,7 @@ class Studio:
             try:
                 make(log, new, outputs)
                 out.mkdir(exist_ok=True)
-                shutil.rmtree(out / "clean", ignore_errors=True)  # it belongs to the clip that is replaced now
+                shutil.rmtree(out / _nth("clean", clip), ignore_errors=True)  # made from what is replaced now
                 made = [(file, out / file.name) for file in new.iterdir()]
                 for _, old in made:
                     if old.exists():
@@ -563,17 +593,22 @@ class Studio:
                 for file, old in made:
                     _replace(file, old)
                 text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"  # `clean` makes this same clip again
-                (folder / "spec.json").write_text(text, encoding="utf-8")
+                (folder / f"{_nth('spec', clip)}.json").write_text(text, encoding="utf-8")
             finally:
                 shutil.rmtree(new, ignore_errors=True)
-            changes = {"outputs": outputs, "made": _content(project), "takes": project.get("takes", 0) + 1}
-            self.update(pid, changes, tuple(changes))
+            parts = [{"start": s["start"], "end": s["end"]} for s in project["segments"]]
+            at = project.get("title_for")  # the title of another moment may still be around
+            title = project.get("title") if at and _shared(parts, [{"start": at[0], "end": at[1]}]) else ""
+            done = {"n": clip, "idea": project.get("idea"), "title": title, "parts": parts, "outputs": outputs}
+            done |= {"made": json.loads(json.dumps(_content(project))), "takes": project.get("takes", 0) + 1}
+            every = [c for c in clips if c["n"] != clip] + [done]
+            self.update(pid, {"clips": sorted(every, key=lambda c: c["n"])}, ("clips",))
             return outputs
 
         def make(log: Callable[[str], None], out: Path, outputs: list[dict[str, Any]]) -> None:
             for i, ratio in enumerate(ratios, 1):
                 prefix = f"{ratio} ({i}/{len(ratios)}) " if len(ratios) > 1 else ""
-                name = f"{pid}-{ratio.replace(':', 'x')}"
+                name = f"{_nth(pid, clip)}-{ratio.replace(':', 'x')}"
                 done = render(spec, out, lambda m, p=prefix: log(p + m), ratio, name)
                 log(prefix + "checking the result")
                 problems = audit(done.video).problems
@@ -598,17 +633,18 @@ class Studio:
     def clean(self, pid: str) -> None:
         """The clip as it was last made, without subtitles in the picture, for another editor."""
         project, folder = self.load(pid), self.folder(pid)
-        spec = load_spec(folder / "spec.json")
+        if not project["outputs"]:  # another tab has gone on to another moment
+            raise SplitclipError("This part has not been made into a video yet")
+        spec = load_spec(folder / f"{_nth('spec', project.get('clip', 1))}.json")
+        clean = folder / "out" / _nth("clean", project.get("clip", 1))
 
         def work(log: Callable[[str], None]) -> list[str]:
             files: list[Path] = []
-            shutil.rmtree(folder / "out" / "clean", ignore_errors=True)
+            shutil.rmtree(clean, ignore_errors=True)
             for i, made in enumerate(project["outputs"], 1):
                 prefix = f"{made['ratio']} ({i}/{len(project['outputs'])}) " if len(project["outputs"]) > 1 else ""
                 name = Path(made["video"]).stem
-                files += render_clean(
-                    spec, folder / "out" / "clean", lambda m, p=prefix: log(p + m), made["ratio"], name
-                )
+                files += render_clean(spec, clean, lambda m, p=prefix: log(p + m), made["ratio"], name)
             return [f.name for f in files]
 
         self.start(pid, "clean", work)
@@ -691,7 +727,7 @@ class Studio:
         return key
 
     def reveal(self, pid: str, clean: bool = False) -> None:
-        folder = self.folder(pid) / "out" / ("clean" if clean else "")
+        folder = self.folder(pid) / "out" / (_nth("clean", self.load(pid).get("clip", 1)) if clean else "")
         folder.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(folder)
@@ -862,7 +898,8 @@ class Handler(BaseHTTPRequestHandler):
             if action == "save":
                 seen = data["seen"] if isinstance(data.get("seen"), dict) else None
                 saved = studio.update(pid, data, base=base, by=by, seen=seen)
-                return self._json({"revs": saved["revs"], "fresh": _fresh(saved)})
+                now = {k: saved.get(k) for k in ("revs", "clip", "outputs", "takes")}
+                return self._json(now | {"fresh": _fresh(saved)})
             elif action == "delete":
                 studio.delete(pid)
             elif action == "transcribe":

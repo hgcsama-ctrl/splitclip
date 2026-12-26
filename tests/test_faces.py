@@ -119,6 +119,15 @@ def test_the_first_and_the_last_frames_have_their_own_window(monkeypatch):
     assert look["layout"] == "split" and look["start"] == 6.0
 
 
+def test_a_change_at_the_very_edge_of_a_part_leaves_no_gap(monkeypatch):
+    play(monkeypatch, [(0, 10.0, (0, 0, 146, 115)), (10.0, 40, (0, 0, 320, 250))])
+    parts = [(5.0, 10.01), (12.0, 16.0), (20.0, 25.0)]
+    seen = faces.looks(Path("v"), STREAM, parts, find=find)
+    assert [(look["start"], look["end"]) for look in seen] == parts
+    [look] = faces.looks(Path("v"), STREAM, [(9.99, 16.0)], find=find)
+    assert (look["start"], look["end"]) == (9.99, 16.0) and look["cam_crop"][2] > 600
+
+
 def test_every_part_is_covered_with_the_same_box(monkeypatch):
     play(monkeypatch, [(0, 60, (0, 0, 146, 115))])
     parts = [(1.0, 2.5), (30.0, 38.0), (50.2, 50.8)]  # the last one is shorter than a second already

@@ -639,9 +639,10 @@ def looks(
             times.append(change(here, n, m) if start - picture < here < end else here)
         times.append(max(end, begin + (span.stop - span.start) * picture))
         for a, b, n in _settle([[a, b, n] for (a, b), (*_, n) in zip(pairwise(times), runs, strict=True)], SHORT):
-            first, last = max(a, start), min(b, end)
-            if last - first < 0.5 / FPS:
+            if min(b, end) - max(a, start) < 0.5 / FPS:  # less than a picture: the look beside it takes it over
                 continue
+            first = a if a - start >= 0.5 / FPS else start
+            last = b if end - b >= 0.5 / FPS else end
             look = known.get(n)
             at = [span.start + math.ceil((t - begin) / picture - 0.01) for t in (first, last)]
             if n < 0 and not torn and (person := _person(faces[at[0] : max(at[1], at[0] + 1)], height, whole)):

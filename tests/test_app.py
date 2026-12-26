@@ -416,6 +416,45 @@ def test_a_project_from_before_there_were_several_clips(studio):
     assert [c["outputs"][0]["video"] for c in make(studio)["clips"]] == ["talk-9x16.mp4", "talk-2-9x16.mp4"]
 
 
+def test_each_clip_keeps_the_cover_that_was_chosen_for_it(studio, monkeypatch):
+    monkeypatch.setattr("splitclip.app.grab_frame", lambda *_: None)
+    first, second = ({"segments": [{"start": s, "end": s + 30}], "idea": n} for n, s in enumerate((10.0, 25.0)))
+
+    def cover_of(name):
+        return json.loads((studio.root / "talk" / f"{name}.json").read_text(encoding="utf-8")).get("cover_at")
+
+    make(studio, **first)
+    studio.cover("talk", 20.0)
+    make(studio, **second)
+    assert cover_of("spec-2") != 5.0  # that moment is in both clips, but it was chosen for the other one
+    studio.cover("talk", 7.0)
+    make(studio, **first, size="huge")
+    make(studio, **second)
+    assert (cover_of("spec"), cover_of("spec-2")) == (20.0, 7.0)
+    # A project from 0.6 has one clip, and its cover belongs to that.
+    old = studio.update("talk", first)
+    for key in ("clips", "clip"):
+        del old[key]
+    studio.save(old)
+    studio.update("talk", second | {"idea": None})
+    make(studio, **first | {"idea": None})
+    assert cover_of("spec") == 20.0
+
+
+def test_a_finished_clip_can_be_deleted(studio):
+    out, first, second = studio.root / "talk" / "out", {"start": 10.0, "end": 40.0}, {"start": 100.0, "end": 130.0}
+    for part in (first, second):
+        make(studio, segments=[part])
+        make(studio, "clean")
+    make(studio, segments=[first], formats=["9:16", "3:4"])
+    make(studio, formats=["9:16"])  # the file in the other shape is still there
+    assert [c["n"] for c in studio.discard("talk", 2)] == [1]
+    assert not [f for f in studio.root.rglob("*-2*")] and studio.load("talk")["clip"] == 1
+    assert studio.discard("talk", 1) == [] and not list(out.rglob("*")) and not list(studio.root.glob("*/spec*"))
+    assert (studio.load("talk")["outputs"], studio.load("talk")["clip"]) == ([], 0)
+    assert make(studio)["clips"][0]["n"] == 1
+
+
 def test_how_much_two_choices_share():
     def share(a, b):
         return _shared(*([{"start": s, "end": e} for s, e in parts] for parts in (a, b)))

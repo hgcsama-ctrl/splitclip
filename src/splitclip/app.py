@@ -190,8 +190,9 @@ def _settle(project: dict[str, Any]) -> None:
     for made in project.get("clips", []):
         if made["idea"] == project.get("idea") and _shared(made["parts"], project["segments"]) > 0.5:
             clip = made
-    project.pop("made", None)
-    project |= {k: clip[k] for k in ("outputs", "takes", "made") if k in clip} | {"clip": clip["n"]}
+    for k in ("made", "cover_from"):
+        project.pop(k, None)
+    project |= {k: clip[k] for k in ("outputs", "takes", "made", "cover_from") if k in clip} | {"clip": clip["n"]}
 
 
 def _nth(name: str, clip: int) -> str:
@@ -295,6 +296,7 @@ class Studio:
             made = project.setdefault("made", json.loads(json.dumps(_content(project))))
             parts = [{"start": s["start"], "end": s["end"]} for s in made[0]["shots"]]
             first = {"n": 1, "idea": None, "title": "", "parts": parts, "outputs": project["outputs"]}
+            first["cover_from"] = project.get("cover_from")
             project |= {"clip": 1, "clips": [first | {"made": made, "takes": project.get("takes", 1)}]}
         return project | _by_hand(project)
 
@@ -344,6 +346,23 @@ class Studio:
             if self.jobs.get(pid, {}).get("state") == "running":
                 raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
             shutil.rmtree(folder)
+
+    def discard(self, pid: str, n: int) -> list[dict[str, Any]]:
+        """Delete finished clip `n` of a video, with all its files. Says which ones are left."""
+        folder = self.folder(pid)
+        with self.lock:
+            if self.jobs.get(pid, {}).get("state") == "running":
+                raise SplitclipError("Still working on the previous step. Please wait for it to finish.")
+            project = self.load(pid)
+            for ratio in SIZES:
+                for file in (folder / "out").glob(f"{_nth(pid, n)}-{ratio.replace(':', 'x')}.*"):
+                    file.unlink()
+            shutil.rmtree(folder / "out" / _nth("clean", n), ignore_errors=True)
+            (folder / f"{_nth('spec', n)}.json").unlink(missing_ok=True)
+            project["clips"] = [c for c in project.get("clips", []) if c["n"] != n]
+            _settle(project)
+            self.save(project)
+        return project["clips"]
 
     def new_folder(self, name: str) -> Path:
         self.root.mkdir(parents=True, exist_ok=True)
@@ -654,6 +673,7 @@ class Studio:
             title = project.get("title") if at and _shared(parts, [{"start": at[0], "end": at[1]}]) else ""
             done = {"n": clip, "idea": project.get("idea"), "title": title, "parts": parts, "outputs": outputs}
             done |= {"made": json.loads(json.dumps(_content(project))), "takes": project.get("takes", 0) + 1}
+            done["cover_from"] = project.get("cover_from")
             every = [c for c in clips if c["n"] != clip] + [done]
             self.update(pid, {"clips": sorted(every, key=lambda c: c["n"])}, ("clips",))
             return outputs
@@ -757,7 +777,9 @@ class Studio:
             grab_frame(folder / made["video"], at, folder / made["cover"])
         for shot in build_spec(project)["shots"]:  # keep the moment of the video: the next clip may be another one
             if at < shot["end"] - shot["start"]:
-                self.update(pid, {"cover_from": round(shot["start"] + at, 3)}, ("cover_from",))
+                mine = {"cover_from": round(shot["start"] + at, 3)}
+                clips = [c | mine if c["n"] == project.get("clip") else c for c in project.get("clips", [])]
+                self.update(pid, {"clips": clips}, ("clips",))
                 break
             at -= shot["end"] - shot["start"]
 
@@ -956,6 +978,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(now | {"fresh": _fresh(saved)})
             elif action == "delete":
                 studio.delete(pid)
+            elif action == "discard":
+                return self._json({"clips": studio.discard(pid, int(data["n"]))})
             elif action == "transcribe":
                 parts, mirror = data.get("parts") or [], MIRROR if data.get("mirror") else ""
                 return self._json(studio.transcribe(pid, str(data.get("language") or "auto"), parts, by, mirror, base))

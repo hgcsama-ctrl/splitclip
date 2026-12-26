@@ -27,7 +27,7 @@ dependencies = ["Pillow>=10.1", "imageio-ffmpeg>=0.6"]
 speech = ["faster-whisper>=1.1"]
 download = ["yt-dlp"]
 all = ["splitclip[speech,download]"]
-dev = ["pytest>=8", "pytest-xdist>=3", "ruff>=0.6", "jsonschema>=4.20"]
+dev = ["pytest>=8", "pytest-xdist>=3", "numpy", "ruff>=0.6", "jsonschema>=4.20"]
 
 [project.scripts]
 splitclip = "splitclip.cli:main"

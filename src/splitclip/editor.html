@@ -1498,7 +1498,7 @@ function readAnswer(text){
   const S='(?:s(?:ec(?:onds?|s)?)?(?![a-z])|秒|句|行)?',A=`(\\d+(?::\\d+)*(?:[.,]\\d+)?)\\s*${S}\\s*(?:-+>?|to|到|至)\\s*[#第]?(\\d+(?::\\d+)*(?:\\.\\d+|,\\d{1,2}(?!\\d|\\s*${S}\\s*(?:-|to|到|至)))?)\\s*${S}`,same=s=>s.replace(/[‐-―−～~]/g,'-').replace(/[s秒\s]/g,'')
   const range=s=>/^\d[\d.:]*-\d[\d.:]*$/.test(same(s)),own=(s,c)=>c&&same(s)===`${c.start.toFixed(1)}-${c.end.toFixed(1)}`,KIND='(?:option|candidate|alternative|clip|moment|pick|方案|选项|备选|片段|候选)'
   for(const full of text.split('\n')){
-    let raw=full.replace(/<br\s*\/?>/gi,' ').replace(/\\\|/g,'|').replace(/(\d\s*)－(?=\s*\d)/g,'$1-');if(!raw.includes('|'))raw=raw.replace(/｜/g,'|') // beside plain bars, a wide one is part of a title
+    let raw=full.replace(/<br\s*\/?>/gi,' ').replace(/\\\|/g,'|').replace(/(\d\s*)－(?=\s*\d)/g,'$1-');if(!raw.includes('|'))raw=/[^\s.、)）:：]\t/.test(raw)?raw.trim().replace(/\t/g,'|'):raw.replace(/｜/g,'|') // a table marked with the mouse has tabs, and beside plain bars, a wide one is part of a title
     const row=raw.split('|').map(x=>bare(x).trim()),at=row.findIndex(range)
     if(/^\W*CUT\W*\d?\W*$/i.test(raw)&&row.length<2){table=true;continue} // “CUT 1”, and the numbers below it
     if(row.length>2&&row.some(x=>/^(?:CUT|标题|title)$/i.test(x)))table=true;else if(row.length<2&&raw.trim())table=false;else if(table&&at>=0&&row.filter(Boolean).length>2&&!/CUT/i.test(raw))raw='CUT '+row.slice(at).join(' | ') // a table with a column of cuts
@@ -1880,11 +1880,11 @@ async function make(){
   else if(foreign()&&p.cues.some(held)&&!okayed.has('tr')){const a=await ask(t('askforeign'),t('addtr'),t('without2'));if(a===null)return;once('tr');if(a){show(2);return openAi('tr')}}
   aim()
   if(coming()){ // the streamer is on the way too: without that, there would be black bars or the boxes of the clip before
-    let hurry=false;exporting=true;making='';draw();say('exportstatus',t('working'),false,true);const n=$('exportstatus'),skip=new Promise(go=>n.append(el('button',{className:'small',textContent:t('nowait3'),onclick:()=>go(hurry=true)})))
+    let hurry=false;exporting=true;making='';steady(draw);say('exportstatus',t('working'),false,true);const n=$('exportstatus'),skip=new Promise(go=>n.append(el('button',{className:'small',textContent:t('nowait3'),onclick:()=>go(hurry=true)})))
     while(P===p&&!hurry&&(holding||aim(),coming())){n.firstChild.data=aiming.text+'\n'+t('waitaim');await Promise.race([aiming.done,skip,rest(250)])}
     if(P!==p)return
   }
-  video.pause();$('final').removeAttribute('src');$('final').load();delete $('final').dataset.of;making=subject();aiming=null;exporting=true;setAside();touch('ideas');draw();$('right').scrollTop=0;say('exportstatus',t('working'),false,true)
+  video.pause();$('final').removeAttribute('src');$('final').load();delete $('final').dataset.of;making=subject();aiming=null;exporting=true;setAside();touch('ideas');steady(draw);if(step===4)$('right').scrollTop=0;say('exportstatus',t('working'),false,true)
   try{await previewing;await save();await api(`/api/project/${p.id}/export`,{by:ME,base:p.revs||{}});await wait(p.id,'exportstatus',()=>P===p);await finished(p)}
   catch(e){if(P===p){if(e.conflict)changedElsewhere(e);say('exportstatus',e.message,e.message!==t('stopped'))}}
   if(P===p&&exporting){exporting=false;step===4?draw():summary()}

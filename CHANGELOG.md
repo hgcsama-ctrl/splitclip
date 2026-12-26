@@ -6,15 +6,15 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 **The streamer is framed for you**
 
-- **Step 3 finds the camera window by itself**, and puts the face above and the screen below. When the window grows, shrinks, moves or fills the picture during the clip, the boxes change with it. If one person fills a wide picture, it suggests to show that person large. “Find the streamer” does it again, and you can still drag every box.
+- **Step 3 finds the camera window by itself**, and puts the face above and the screen below. When the window grows, shrinks, moves or fills the picture during the clip, the boxes change with it. If one person fills a wide picture, it suggests to show that person large. “Find the streamer” does it again, and you can still drag every box. A video that you start before the search is done waits for it.
 - This happens on your computer, with a model of 0.2 MB inside the package (YuNet, MIT licence). It finds where a face is, not whose it is.
 - How sure is it? In 89 shots with a small camera window, nearly all of one streamer, it chose the right face every time, and in 77 of them its box was almost the same as the one these clips were first made with. In 28 pieces from other channels, 35 seconds each, the box was right about 75% of the time. For 15% it was not sure and showed the whole picture, and for 10% the box was wrong. Many of these videos were also used to improve it, so expect a little less, and look at the preview. Where the camera fills the picture it is less sure too: in 6 of 16 shots it showed the whole picture instead of the person.
 
 **Several clips from one video**
 
 - **The AI suggests up to three moments, each with a title and a reason**, and you choose with a click. The others stay in a list in step 1, so the next clip is one click away.
-- **Every clip keeps its own files and its own cover.** Before, the next clip from the same video replaced the one before. A finished clip can be deleted without deleting the project.
-- The editor understands more ways in which AI chats write their answers, such as tables, headings and full-width signs.
+- **Every clip keeps its own files, its cover, its boxes and its layout.** Before, the next clip from the same video replaced the one before. Now only a small change of the same part does. A finished clip can be deleted without deleting the project.
+- The editor understands more ways in which AI chats write their answers, such as tables, headings and full-width signs. A table can also be copied with the mouse.
 
 **Easier to come back to**
 
@@ -23,6 +23,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 - **“Same as last time”** in step 3 brings back the shapes, the layout and the letters of the last clip you made, and its boxes when both videos have the same size.
 - New here? The first page has a link to a short video in Chinese, and to the README in English.
 - When Orca started the editor and no page is open, it no longer stops right after a long job.
+- When parts of a clip have boxes of their own and one of them gets another layout, the others keep theirs in the finished video too. Before, only the preview showed it.
 - A double-click on “Delete” no longer deletes without asking. A finished video that was moved away no longer throws you out of the editor.
 
 **For agents and the command line**

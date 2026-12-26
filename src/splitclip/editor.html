@@ -806,7 +806,7 @@ const before=i=>P.segments.slice(0,i).reduce((a,s)=>a+s.end-s.start,0)
 function wordsIn(s){
   const i=P.segments.indexOf(s),from=P.segments[i-1]?.end===s.start,on=P.segments[i+1]?.start===s.end,k=[s.start,s.end,from,on].join();if(memo.has(k))return memo.get(k) // where it touches the next part, a line goes on
   const said=P.cues.filter(c=>c.text?.trim()||c.translation?.trim()),out=[]
-  said.forEach((c,i)=>{const next=said[i+1],until=next&&next.start>c.start?next.start:c.end,a=Math.max(c.start,s.start,out.at(-1)?.end??0),b=Math.min(c.end,until,s.end),d=b-a;if(d>=.05&&(d>=.3||d>=(c.end-c.start)/2||from&&c.start<s.start||on&&c.end>s.end))out.push({start:!out.length&&a<s.start+.3?s.start:a,end:b,cue:c})})
+  said.forEach((c,i)=>{const next=said[i+1],until=next&&next.start>c.start?next.start:c.end,from0=Math.max(c.start,s.start,out.at(-1)?.end??0),a=!out.length&&on&&c.end>s.end&&from0<s.start+.3?s.start:from0,b=Math.min(c.end,until,s.end),d=b-a;if(d>=.05&&(d>=.3||d>=(c.end-c.start)/2||from&&c.start<s.start||on&&c.end>s.end))out.push({start:!out.length&&a<s.start+.3?s.start:a,end:b,cue:c})})
   memo.set(k,out);return out
 }
 /* The line on screen in the clip. */

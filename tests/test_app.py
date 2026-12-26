@@ -77,6 +77,11 @@ def test_a_line_goes_on_where_only_the_boxes_change():
 
     assert lines(*parts) == [[(1, 5, "over it")], [(0, 0.2, "over it"), (1, 2, "next")]]
     assert lines(parts[0], parts[1] | {"start": 5.01}) == [[(1, 5, "over it")], [(0.99, 1.99, "next")]]  # a flash
+    # The boxes change a few frames after the start: the first picture of the clip has its words already.
+    assert lines({"start": 0.85, "end": 0.95}, {"start": 0.95, "end": 5}) == [
+        [(0, 0.1, "over it")],
+        [(0, 4.05, "over it")],
+    ]
 
 
 def test_translation_can_be_the_main_line():

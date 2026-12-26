@@ -107,6 +107,8 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
                 text, translation = translation, text
             if project.get("single"):
                 translation = ""
+            if not subs and a < 0.3 and cue["end"] > end and _meet(segment, then):  # even if its words come after it
+                a = 0.0
             if b - a < 0.05 or not (text or translation):
                 continue
             # A cut through the edge of a line would only flash it.

@@ -180,18 +180,24 @@ def _fresh(project: dict[str, Any]) -> bool:
 
 
 def _shared(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> float:
-    """How much of the shorter one of two choices from a video is in the other one too, as in editor.html."""
+    """How much of the longer one of two choices from a video is in the other one too, as in editor.html."""
     lengths = [sum(s["end"] - s["start"] for s in parts) for parts in (a, b)]
     both = sum(max(0.0, min(s["end"], o["end"]) - max(s["start"], o["start"])) for s in a for o in b)
-    return both / max(0.001, min(lengths))
+    return both / max(0.001, max(lengths))
 
 
 def _settle(project: dict[str, Any]) -> None:
-    """Every moment of the video has finished files of its own. Bring up those of the one that is chosen now."""
+    """Every moment of the video has finished files of its own. Bring up those of the one that is chosen now.
+
+    With slightly other ends it is a new version of that clip. A highlight out of it, or a longer part with it in
+    there, is a clip of its own: in doubt nothing is replaced.
+    """
     clip: dict[str, Any] = {"n": 0, "outputs": [], "takes": 0}
+    most = 2 / 3
     for made in project.get("clips", []):
-        if made["idea"] == project.get("idea") and _shared(made["parts"], project["segments"]) > 0.5:
-            clip = made
+        share = _shared(made["parts"], project["segments"])
+        if made["idea"] == project.get("idea") and share > most:
+            clip, most = made, share
     for k in ("made", "cover_from"):
         project.pop(k, None)
     project |= {k: clip[k] for k in ("outputs", "takes", "made", "cover_from") if k in clip} | {"clip": clip["n"]}
@@ -299,7 +305,8 @@ class Studio:
             parts = [{"start": s["start"], "end": s["end"]} for s in made[0]["shots"]]
             first = {"n": 1, "idea": None, "title": "", "parts": parts, "outputs": project["outputs"]}
             first["cover_from"] = project.get("cover_from")
-            project |= {"clip": 1, "clips": [first | {"made": made, "takes": project.get("takes", 1)}]}
+            project["clips"] = [first | {"made": made, "takes": project.get("takes", 1)}]
+            _settle(project)  # another part may have been chosen since
         return project | _by_hand(project)
 
     def save(self, project: dict[str, Any]) -> None:

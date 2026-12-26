@@ -380,7 +380,7 @@ def test_every_moment_of_a_video_keeps_its_finished_clip(studio):
     # Back at the first one, its clip is there as it was. With other ends it is the same clip in a new version.
     back = studio.update("talk", first)
     assert (back["outputs"][0]["video"], back["takes"], _fresh(back)) == ("talk-9x16.mp4", 1, True)
-    longer = studio.update("talk", {"segments": [{"start": 8.0, "end": 60.0}]})
+    longer = studio.update("talk", {"segments": [{"start": 8.0, "end": 50.0}]})
     assert longer["clip"] == 1 and not _fresh(longer)
     again = make(studio)
     assert [(c["n"], c["takes"], c["parts"][0]["start"]) for c in again["clips"]] == [(1, 2, 8.0), (2, 1, 100.0)]
@@ -389,6 +389,19 @@ def test_every_moment_of_a_video_keeps_its_finished_clip(studio):
 
     # Two suggestions that share most of their time are still two clips.
     assert studio.update("talk", {"segments": [{"start": 20.0, "end": 60.0}], "idea": 2})["clip"] == 0
+
+
+def test_only_a_small_change_replaces_a_finished_clip(studio):
+    def choose(*parts):
+        return studio.update("talk", {"segments": [{"start": float(a), "end": float(b)} for a, b in parts]})["clip"]
+
+    # Two clips, one part with both of them, a highlight out of the first, and that first one with another moment.
+    for parts in ([(10, 40)], [(45, 70)], [(10, 70)], [(18, 28)], [(10, 40), (100, 125)]):
+        assert choose(*parts) == 0
+        make(studio)
+    # All are still there, and with slightly other ends it is the nearest one that gets a new version.
+    assert [choose((12, 40)), choose((44, 70)), choose((10, 68)), choose((18, 27))] == [1, 2, 3, 4]
+    assert choose((20, 50)) == 0 and choose((10, 55)) == 3
 
 
 def test_a_clip_that_is_done_while_another_moment_is_chosen(studio, monkeypatch):
@@ -419,6 +432,10 @@ def test_a_project_from_before_there_were_several_clips(studio):
     assert _fresh(studio.load("talk")) and len(studio.load("talk")["clips"]) == 1
     studio.update("talk", {"segments": [{"start": 100.0, "end": 130.0}]})
     assert [c["outputs"][0]["video"] for c in make(studio)["clips"]] == ["talk-9x16.mp4", "talk-2-9x16.mp4"]
+    # Another part was already chosen in the older version: the finished clip is not made from that.
+    studio.save(old | {"segments": [{"start": 60.0, "end": 90.0}]})
+    assert (studio.load("talk")["clip"], studio.load("talk")["outputs"]) == (0, [])
+    assert [c["parts"][0]["start"] for c in make(studio)["clips"]] == [10.0, 60.0]
 
 
 def test_each_clip_keeps_the_cover_that_was_chosen_for_it(studio, monkeypatch):
@@ -465,7 +482,7 @@ def test_how_much_two_choices_share():
         return _shared(*([{"start": s, "end": e} for s, e in parts] for parts in (a, b)))
 
     assert share([(0, 10)], [(10, 20)]) == 0
-    assert share([(0, 10)], [(2, 4)]) == 1  # one inside the other
+    assert share([(0, 10)], [(2, 4)]) == 0.2  # one inside the other
     assert share([(0, 10), (20, 30)], [(5, 25)]) == 0.5
 
 
@@ -486,7 +503,7 @@ def test_a_clip_can_go_to_another_editor(client, demo_dir, monkeypatch):
     # An attempt that failed changes nothing about the clip that is there.
     spec = client.server.studio.folder(pid) / "spec.json"
     before = spec.read_bytes()
-    revs = client.json(f"/api/project/{pid}/save", {"segments": [{"start": 0.5, "end": 9}]})["revs"]
+    revs = client.json(f"/api/project/{pid}/save", {"segments": [{"start": 0.5, "end": 3.5}]})["revs"]
 
     def fail(*_):
         raise SplitclipError("no")

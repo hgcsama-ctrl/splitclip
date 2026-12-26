@@ -1283,12 +1283,16 @@ const shared=(a,b,of=Math.min)=>a.reduce((all,s)=>all+b.reduce((n,o)=>n+Math.max
 const ideas=()=>P.ideas||[],byHand=x=>ends(x.parts)!==ends(P.segments)
 const wasMade=(x,i)=>P.clips?.some(c=>c.idea===i&&shared(c.parts,x.parts))
 const inUse=()=>{const x=ideas()[P.idea];return x&&shared(x.parts,P.segments)?x:null}
-/* What somebody changed by hand in the one that is chosen waits there until they come back to it. */
-function setAside(){const x=inUse();if(x)x.mine=P.segments.some(s=>s.look>0)?P.segments:byHand(x)?unboxed():undefined}
-function takeIdea(x){
-  setAside();P.idea=ideas().indexOf(x);P.segments=(x.mine||x.parts).map(s=>({...s}));P.title=x.title;P.title_for=[x.parts[0].start,x.parts[0].end]
-  if(P.boxed&&P.boxed!=='own'&&found())place(wish())
-  P.picked=true;active=0;halfway=false;added=-1;shownFiles=null;video.currentTime=P.segments[0].start;reveal();touch('ideas','idea','segments','picked','title','title_for')
+/* The one that is chosen keeps its parts and its look until somebody comes back to it. */
+const LOOK=['layout','cam_crop','scr_crop','pic_crop','boxed','chosen','formats','size']
+function setAside(){const x=inUse();if(x)Object.assign(x,{mine:P.segments.map(s=>({...s})),look:Object.fromEntries(LOOK.map(k=>[k,P[k]??null]))});return x}
+function takeIdea(x,from=setAside()){
+  P.idea=ideas().indexOf(x);P.segments=(x.mine||x.parts).map(s=>({...s}));P.title=x.title;P.title_for=[x.parts[0].start,x.parts[0].end]
+  const made=wasMade(x,P.idea),back=x.look&&(made||x.look.boxed||x.look.chosen)
+  if(back)for(const k of made?LOOK:LOOK.slice(0,6))P[k]=x.look[k] // only a finished clip also needs its shapes and letters
+  else if(from&&P.boxed==='own')P.boxed=null // the one before keeps those boxes
+  if(!(back&&x.mine)&&P.boxed&&P.boxed!=='own'&&found())place(wish())
+  many=many||P.formats.length>1;fixShape();P.picked=true;active=0;halfway=false;added=-1;shownFiles=null;video.currentTime=P.segments[0].start;reveal();touch('ideas','idea','segments','picked','title','title_for',...LOOK)
 }
 /* What to know about one of them: its title or first words, how long it is, where it is, and why the AI likes it. */
 function about(x,parts=x.parts,...more){
@@ -1305,7 +1309,7 @@ function drawIdeas(){
       if(x!==on){remember('idea');takeIdea(x);steady(draw);showKept()}
       playClip()
     }},el('i',{textContent:'▶'}),about(x,x===on?P.segments:x.mine||x.parts,wasMade(x,i)?el('span',{className:'good',textContent:'✓ '+t('ideadone')}):'')),
-    ...(x===on&&byHand(x)?[el('button',{className:'link small',style:'justify-self:start',textContent:t('ideaback'),onclick(){remember('idea');P.idea=null;x.mine=undefined;takeIdea(x);draw()}})]:[])]))
+    ...(x===on&&byHand(x)?[el('button',{className:'link small',style:'justify-self:start',textContent:t('ideaback'),onclick(){remember('idea');setAside();x.mine=undefined;takeIdea(x,x);draw()}})]:[])]))
   const list=$('ideas'),row=list.querySelector('.on')?.getBoundingClientRect(),box=list.getBoundingClientRect();if(row&&(row.top<box.top||row.bottom>box.bottom))bring(list,list.querySelector('.on'),.1)
 }
 
@@ -1625,9 +1629,12 @@ $('apply').onclick=()=>{
   if(hits.length&&!had&&written('translation')===(lang==='zh'?'zh':'latin')&&written('text')!==written('translation')){P.swap=true;touch('swap')}
   if(hits.length||fixes.length)touch('cues')
   if(found.length){
-    setAside();P.idea=null;const all=P.ideas=[...ideas()],to=found[choice]
-    for(const x of found){const i=all.findIndex(o=>!found.includes(o)&&shared(o.parts,x.parts)>.5);if(i<0)all.push(x);else all[i]=x===to?x:Object.assign(x,{mine:all[i].mine})} // asked again: the same moment is there once
-    takeIdea(to)
+    const from=setAside();P.idea=null;const all=P.ideas=[...ideas()],to=found[choice]
+    for(const x of found){ // asked again: the same moment is there once, with what was done to it
+      const i=all.findIndex(o=>!found.includes(o)&&shared(o.parts,x.parts)>.5),o=all[i];if(!o){all.push(x);continue}
+      const done=wasMade(o,i)||o.look?.boxed==='own'||o.mine&&ends(o.mine)!==ends(o.parts);all[i]=Object.assign(x,{look:o.look,mine:x!==to&&done?o.mine:undefined})
+    }
+    takeIdea(to,from)
   }
   $('aidialog').close();draw();if(step===1)showKept();toast(t('applied')(hits.length,found.length,fixes.length),true)
 }
@@ -1877,7 +1884,7 @@ async function make(){
     while(P===p&&!hurry&&(holding||aim(),coming())){n.firstChild.data=aiming.text+'\n'+t('waitaim');await Promise.race([aiming.done,skip,rest(250)])}
     if(P!==p)return
   }
-  video.pause();$('final').removeAttribute('src');$('final').load();delete $('final').dataset.of;making=subject();aiming=null;exporting=true;draw();$('right').scrollTop=0;say('exportstatus',t('working'),false,true)
+  video.pause();$('final').removeAttribute('src');$('final').load();delete $('final').dataset.of;making=subject();aiming=null;exporting=true;setAside();touch('ideas');draw();$('right').scrollTop=0;say('exportstatus',t('working'),false,true)
   try{await previewing;await save();await api(`/api/project/${p.id}/export`,{by:ME,base:p.revs||{}});await wait(p.id,'exportstatus',()=>P===p);await finished(p)}
   catch(e){if(P===p){if(e.conflict)changedElsewhere(e);say('exportstatus',e.message,e.message!==t('stopped'))}}
   if(P===p&&exporting){exporting=false;step===4?draw():summary()}

@@ -8,9 +8,11 @@ English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/REA
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/before-after.gif" width="820" alt="On the left the wide original with boxes around the camera and the screen, on the right the finished vertical clip with Chinese and English subtitles">
 
-Four steps: pick the part, fix the subtitles, choose the look, make the video. Your video never leaves your computer.
+Four steps: pick the part, fix the subtitles, choose the look, make the video. An AI can help you pick and translate, and the streamer's face is framed by itself. Your video never leaves your computer.
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/editor.png" width="820" alt="The editor: four steps, with the finished picture on the left and one thing to do on the right">
+
+The Chinese name is 一剪 (yī jiǎn, "one cut").
 
 ## Start here
 
@@ -18,7 +20,7 @@ Four steps: pick the part, fix the subtitles, choose the look, make the video. Y
 
 1. Download **[splitclip-windows.zip](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)**. Python, ffmpeg and the speech model are in it, so there is nothing else to install.
 2. Right-click the file and choose **Extract All**.
-3. Open the new folder and double-click **双击打开 splitclip**, which means "double-click to open splitclip".
+3. Open the new folder and double-click **双击打开一剪**, which means "double-click to open splitclip".
 
 The editor opens in your browser. Keep the black window open while you work. To remove splitclip, delete the folder.
 
@@ -38,9 +40,11 @@ If you see "Windows protected your PC", choose **More info**, then **Run anyway*
    uvx --python 3.12 "splitclip[all]"
    ```
 
-The first start downloads about 120 MB. Then the editor opens in your browser. Keep the terminal open while you work; press Ctrl+C there to stop. **Next time, run the command from step 2 again.** The first automatic subtitles download a speech model of about 500 MB. After that it works offline.
+The first start downloads about 120 MB. Then the editor opens in your browser. Keep the terminal open while you work; press Ctrl+C there to stop. The first automatic subtitles download a speech model of about 500 MB.
 
-- To update, run `uvx --python 3.12 "splitclip[all]@latest"` once.
+**Next time:** on a Mac, press **Put an icon on the Desktop** on the first page. From then on a double-click opens the editor, without a terminal or a connection. Close the page when you are done. On Linux, run the command from step 2 again.
+
+- To update, run `uvx --python 3.12 "splitclip[all]@latest"` in the terminal once. The icon then opens the new version too.
 - You don't need to install ffmpeg. On Linux, add a Chinese font: `sudo apt install fonts-noto-cjk`.
 - This works on Windows too. Install uv in PowerShell first: `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
 
@@ -59,7 +63,7 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 | The speech model doesn't download | If huggingface.co is blocked for you, press “Try the mirror site” beside the error. It downloads from hf-mirror.com, which is run by somebody else. For another address, set the environment variable `HF_ENDPOINT` before you start splitclip. |
 | Subtitles are full of mistakes | If only a few words are wrong, press "Correct them for me" in step 2 and let an AI correct them all at once. If whole sentences are wrong, open "More" in step 2, choose the spoken language instead of "Detect it for me", and press "Listen again". A larger model helps too: set `SPLITCLIP_WHISPER_MODEL` to `medium` before you start. For the Windows app, press Win+R, run `setx SPLITCLIP_WHISPER_MODEL medium` and open splitclip again. It downloads about 1.5 GB once. |
 | "No Chinese-capable font found" | Install Noto Sans CJK, or set `SPLITCLIP_FONT` to a font file. |
-| You want to remove it from a Mac | Save your finished clips somewhere else and delete the `splitclip` folder in your home folder. Run `uv cache clean` to delete the program, and delete `~/.cache/huggingface`, the speech model. The last two also affect other tools that use uv or Hugging Face. |
+| You want to remove it from a Mac | Save your finished clips somewhere else, then delete the icon on the Desktop and the `splitclip` folder in your home folder. Run `uv cache clean` to delete the program, and delete `~/.cache/huggingface`, the speech model. The last two also affect other tools that use uv or Hugging Face. |
 | Anything else | Press "Stuck?" at the top of the editor and send the text to the author. If the editor doesn't open, [tell us here](https://github.com/hgcsama-ctrl/splitclip/issues/new?template=stuck.yml). |
 
 </details>
@@ -68,9 +72,10 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 
 - **Automatic subtitles** in the language spoken, made on your machine. Lines appear while it listens. For a long video, pick a part first and listen to just that.
 - **Two languages, laid out properly.** Main line and translation, colour emphasis. Long lines shrink, then wrap.
-- **AI help without an API key.** Copy a prompt into any AI chat, paste the answer back, and you have a translation and a suggested cut. It can correct misheard words too.
-- **Three ways to place the picture**: the camera above and the screen below, for streams and tutorials; the whole picture; or one part of it shown large, such as one person. When the picture changes halfway, the boxes can change with it.
+- **AI help without an API key.** Copy a prompt into any AI chat and paste the answer back. It suggests up to three moments at a time, each with a title, a reason and the translation, and you click one. It can correct misheard words too.
+- **Finds the streamer for you.** The face goes above and the screen below, for streams and tutorials. When the camera window moves or changes size, the boxes do too. If one is off, drag it. Or show the whole picture, or one part of it large, such as one person.
 - **One edit, every shape.** Export for several platforms at once.
+- **Many clips from one video.** Each one is kept. For your next video, "Same as last time" brings back your settings.
 - **Go on in another editor.** Export the clip without subtitles plus one `.srt` for each language, for CapCut, Jianying or Premiere.
 - **Checks its own work.** Every export is searched for black frames, frozen picture, silence, wrong loudness and overlapping subtitles.
 
@@ -81,7 +86,7 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 | 1:1 | Instagram |
 | 16:9 | Bilibili, YouTube, X |
 
-Runs on macOS, Windows and Linux with Python 3.10 or newer. It makes the files; you post them.
+Runs on macOS, Windows and Linux with Python 3.10 or newer.
 
 ## Use it with a coding agent
 
@@ -110,17 +115,7 @@ Open your agent in the folder with the video, then ask: "Make a 40 second clip w
 
 To change something yourself afterwards, open the result in the editor: `uvx --python 3.12 "splitclip[all]" clips/talk`.
 
-**It is made to use few tokens.** splitclip does the listening, cutting and checking on your computer. The agent reads a compact transcript and one or two pictures, then answers in a few lines. The same job, a 25 second clip in two shapes, before and after this was added:
-
-| Model | Cost with 0.2 | Cost with 0.3 | |
-| --- | --- | --- | --- |
-| Claude Opus 5.6 | $0.40 | $0.20 | −49% |
-| Claude Sonnet 5.6 | $0.22 | $0.10 | −54% |
-| Claude Haiku 5.5 | $0.017 | $0.007 | −58% |
-| GPT-6.3-Astra in Codex | $0.33 | $0.14 | −57% |
-| GPT-6.2-Sol in Codex | $0.11 | $0.05 | −56% |
-
-Average of two runs each. The smallest models are cheap but make more mistakes. [Method and raw numbers](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/benchmark.md).
+**It is made to use few tokens.** splitclip does the listening, cutting and checking on your computer. The agent reads a compact transcript and one or two pictures, then answers in a few lines. Version 0.3 halved the cost of the same job with five of the six models we tried. The smallest models are cheap but make more mistakes. [Method and raw numbers](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/benchmark.md).
 
 **Orca:** the repository is also an [Orca](https://github.com/stablyai/orca) plugin. In Settings → Plugins, add a plugin from a Git URL and paste `https://github.com/hgcsama-ctrl/splitclip`. Its panel starts the editor or hands the job to an agent.
 
@@ -129,6 +124,8 @@ Average of two runs each. The smallest models are cheap but make more mistakes. 
 ```bash
 uv tool install --python 3.12 "splitclip[all]"
 ```
+
+To update, run `uv tool upgrade splitclip`.
 
 The short way has two steps. `brief` listens to the video and prints a numbered transcript. You, or an agent, answer in a few lines, and `cut` makes the clips:
 
@@ -142,6 +139,8 @@ CUT 332.0-337.7
 41|这是个网页小游戏？
 42*|我要的是3A大作！
 ```
+
+With `--from` and `--to`, for a part of up to ten minutes, `brief` also prints the boxes for the face and the screen: copy them into the answer. For just the boxes, run `splitclip faces talk.mp4 --from 332 --to 338`.
 
 The full way gives you a JSON file with every setting, described in the [spec reference](https://github.com/hgcsama-ctrl/splitclip/blob/main/docs/spec.md):
 
@@ -163,7 +162,7 @@ To use [whisper.cpp](https://github.com/ggml-org/whisper.cpp) instead of the bui
 ## What it doesn't do
 
 - Choose the highlight or translate by itself. You decide, or the AI chat or agent you already use does.
-- Track faces. The camera and screen boxes stay where you put them.
+- Follow a person around. The boxes move with the camera window, not with somebody who walks through the picture.
 - Log in to platforms or post for you.
 
 ## Your footage, your responsibility
@@ -186,4 +185,4 @@ Also by the same maker: [xqcworld.com](https://xqcworld.com), an unofficial fan 
 
 ## License
 
-[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). One table of Chinese characters comes from [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.
+[MIT](https://github.com/hgcsama-ctrl/splitclip/blob/main/LICENSE). One table of Chinese characters comes from [OpenCC](https://github.com/BYVoid/OpenCC) (Apache 2.0), and the model that finds faces is [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT). The Windows app also contains ffmpeg and other programs under their own licences, listed in its `app/NOTICE.txt`.

@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 splitclip doctor
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. Add `speech` to the extras to work on speech recognition: `pip install -e ".[dev,speech]"`.
+On Windows, activate with `.venv\Scripts\activate`. Add `speech` to the extras to work on speech recognition or on finding faces: `pip install -e ".[dev,speech]"`.
 
 ## Before you open a pull request
 

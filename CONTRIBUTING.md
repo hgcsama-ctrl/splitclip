@@ -25,7 +25,7 @@ ruff format --check .
 pytest
 ```
 
-`pytest -m "not ffmpeg"` runs only the fast tests.
+`pytest -m "not ffmpeg"` runs only the fast tests, and `pytest -n auto` uses all of your processor.
 
 - Add a test for each bug fix or new behaviour.
 - If you change the spec, update `spec.py`, `docs/spec.md` and `docs/spec.schema.json` together.

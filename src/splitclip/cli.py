@@ -189,6 +189,21 @@ def _open_brief(given: Path) -> str:
     return studio.create(name, video, title, made_from=made_from, **fields)["id"]
 
 
+def _port(text: str) -> int:
+    if not text.isdecimal() or int(text) > 65535:
+        raise argparse.ArgumentTypeError(f"{text} is not a port: a number from 1 to 65535, or 0 for any free one")
+    return int(text)
+
+
+def _minutes(text: str) -> float:
+    try:
+        if (minutes := float(text)) >= 0:
+            return minutes
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(f"{text} is not a number of minutes")
+
+
 def _ui(args: argparse.Namespace) -> int:
     pid = _open_brief(Path(args.video)) if _is_brief(args.video) else ""
 
@@ -279,9 +294,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="what to open: a video file, a folder that `brief` made (opens the clip made last), "
         "or the NAME.cut.json of another clip in that folder",
     )  # fmt: skip
-    p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
+    p.add_argument("--port", type=_port, default=0, help="port to use (default: any free one)")
     p.add_argument("--no-browser", action="store_true", help="print the link without opening it")
-    p.add_argument("--idle", type=float, default=0, metavar="MINUTES", help="stop when no page has been open this long")
+    p.add_argument(
+        "--idle", type=_minutes, default=0, metavar="MINUTES", help="stop when no page has been open this long"
+    )
 
     command("doctor", _doctor, "check ffmpeg, fonts, the speech model and optional tools")
 

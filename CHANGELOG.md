@@ -13,7 +13,8 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 **Several clips from one video**
 
 - **The AI suggests up to three moments, each with a title and a reason**, and you choose with a click. The others stay in a list in step 1, so the next clip is one click away.
-- **Every clip keeps its own files.** Before, the next clip from the same video replaced the one before.
+- **Every clip keeps its own files and its own cover.** Before, the next clip from the same video replaced the one before. A finished clip can be deleted without deleting the project.
+- The editor understands more ways in which AI chats write their answers, such as tables, headings and full-width signs.
 
 **Easier to come back to**
 
@@ -22,6 +23,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 - **“Same as last time”** in step 3 brings back the shapes, the layout and the letters of the last clip you made, and its boxes when both videos have the same size.
 - New here? The first page has a link to a short video in Chinese, and to the README in English.
 - When Orca started the editor and no page is open, it no longer stops right after a long job.
+- A double-click on “Delete” no longer deletes without asking. A finished video that was moved away no longer throws you out of the editor.
 
 **For agents and the command line**
 

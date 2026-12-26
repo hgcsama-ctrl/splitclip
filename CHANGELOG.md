@@ -8,7 +8,7 @@ This project uses [semantic versioning](https://semver.org). Until 1.0, minor ve
 
 - **Step 3 finds the camera window by itself**, and puts the face above and the screen below. When the window grows, shrinks, moves or fills the picture during the clip, the boxes change with it. If one person fills a wide picture, it suggests to show that person large. “Find the streamer” does it again, and you can still drag every box.
 - This happens on your computer, with a model of 0.2 MB inside the package (YuNet, MIT licence). It finds where a face is, not whose it is.
-- In a test with 89 shots that show a small camera window, it chose the right face every time. In 77 of them its box was almost the same as the one these clips were first made with (an overlap of at least 0.8). The sample is small and one-sided: 21 recordings, nearly all of one streamer, and 11 of them were used to build it. Where the camera filled the picture, it is less sure: in 6 of 16 shots it showed the whole picture instead of the person. So look at the preview.
+- How sure is it? In 89 shots with a small camera window, nearly all of one streamer, it chose the right face every time, and in 77 of them its box was almost the same as the one these clips were first made with. In 28 pieces from other channels, 35 seconds each, the box was right about 75% of the time. For 15% it was not sure and showed the whole picture, and for 10% the box was wrong. Many of these videos were also used to improve it, so expect a little less, and look at the preview. Where the camera fills the picture it is less sure too: in 6 of 16 shots it showed the whole picture instead of the person.
 
 **Several clips from one video**
 

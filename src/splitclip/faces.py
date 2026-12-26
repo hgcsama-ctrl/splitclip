@@ -27,6 +27,7 @@ SIDE = 640  # the size of the pictures that the model takes, and that everything
 OFTEN = FPS // 2  # look at every so many frames first, and between two of them only where something changed
 MOST = 240  # pictures in all. A longer choice gets fewer per second.
 LEAST = 12.0  # seconds to look at, even for a shorter choice
+AROUND = 3  # pictures before and after a part, at least: its first frame may be the last one of another window
 SHORT = 1.0  # seconds: no look is shorter
 FACE = 0.6  # how sure the model has to be
 
@@ -530,7 +531,7 @@ def looks(
     length = sum(b - a for a, b in parts)
     every = max(OFTEN, math.ceil(length * FPS / MOST))
     # Little can be learnt from a few seconds, so look a little around them too.
-    more = math.ceil(max(0.0, LEAST - length) / len(parts) / 2 * FPS / every)
+    more = max(AROUND, math.ceil((LEAST - length) / len(parts) / 2 * FPS / every))
     before = [min(more, int(a * FPS / every)) for a, _ in parts]
     until = [max(b, min(b + more * every / FPS, info.duration)) for _, b in parts]
     amount = sum(n + math.ceil((b - a) * FPS / every) for (a, _), b, n in zip(parts, until, before, strict=True))
@@ -594,16 +595,24 @@ def looks(
 
     out: list[dict[str, Any]] = []
     for (start, end), span, skip in zip(parts, spans, before, strict=True):
-        first = span.start + skip
-        count = min(span.stop - first, math.ceil((end - start) * FPS / every))
-        runs = _settle(_runs(label[first : first + count]), 2)
-        times = [start, *(change(start + (b - 1) * every / FPS, n, m) for (_, b, n), (*_, m) in pairwise(runs)), end]
+        # What lies around the part counts for how long a window is there. So a look can be shorter than SHORT, but
+        # only where the part begins or ends: a clip must not open with the boxes of a window that comes later.
+        begin, picture = start - skip * every / FPS, every / FPS
+        runs = _settle(_runs(label[span]), 2)
+        times = [begin]
+        for (_, b, n), (*_, m) in pairwise(runs):
+            here = begin + (b - 1) * picture
+            times.append(change(here, n, m) if start - picture < here < end else here)
+        times.append(max(end, begin + (span.stop - span.start) * picture))
         for a, b, n in _settle([[a, b, n] for (a, b), (*_, n) in zip(pairwise(times), runs, strict=True)], SHORT):
+            first, last = max(a, start), min(b, end)
+            if last - first < 0.5 / FPS:
+                continue
             look = known.get(n)
-            at = [first + math.ceil((t - start) * FPS / every - 0.01) for t in (a, b)]
-            if n < 0 and (person := _person(faces[at[0] : min(at[1], first + count)], height, whole)):
+            at = [span.start + math.ceil((t - begin) / picture - 0.01) for t in (first, last)]
+            if n < 0 and (person := _person(faces[at[0] : max(at[1], at[0] + 1)], height, whole)):
                 look = {"layout": "crop", "pic_crop": box(person)}
-            out.append({"start": a, "end": b, **(look or {"layout": "fit"})})
+            out.append({"start": first, "end": last, **(look or {"layout": "fit"})})
     return out
 
 

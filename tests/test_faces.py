@@ -108,6 +108,17 @@ def test_no_look_is_shorter_than_a_second(monkeypatch):
     assert look["layout"] == "split" and look["end"] == 20
 
 
+def test_the_first_and_the_last_frames_have_their_own_window(monkeypatch):
+    small, large = (0, 0, 146, 115), (0, 0, 320, 250)
+    play(monkeypatch, [(0, 6.2, large), (6.2, 16.0, small), (16.0, 40, large)])
+    seen = faces.looks(Path("v"), STREAM, [(6.0, 16.2)], find=find)  # what is around it tells that this is no mistake
+    assert [(look["start"], look["end"]) for look in seen] == [(6.0, 6.2), (6.2, 16.0), (16.0, 16.2)]
+    assert [look["cam_crop"][2] > 600 for look in seen] == [True, False, True]
+    play(monkeypatch, [(0, 5.8, small), (6.3, 40, small)])  # gone for a moment is not a look
+    [look] = faces.looks(Path("v"), STREAM, [(6.0, 16.2)], find=find)
+    assert look["layout"] == "split" and look["start"] == 6.0
+
+
 def test_every_part_is_covered_with_the_same_box(monkeypatch):
     play(monkeypatch, [(0, 60, (0, 0, 146, 115))])
     parts = [(1.0, 2.5), (30.0, 38.0), (50.2, 50.8)]  # the last one is shorter than a second already

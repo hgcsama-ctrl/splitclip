@@ -25,6 +25,7 @@ import unicodedata
 import urllib.error
 import urllib.request
 import webbrowser
+from collections import Counter
 from collections.abc import Callable, Iterable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
@@ -33,14 +34,14 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from . import __version__, demo, fonts, speech, srt
+from . import __version__, demo, fonts, icon, speech, srt
 from .audit import audit, doctor
 from .errors import Cancelled, Conflict, SplitclipError
 from .formats import PLATFORMS, SIZES, resolve
 from .ingest import download, name_of, safe_id
 from .media import APP_ENV, cancel_with, check_cancelled, ffmpeg, grab_frame, probe, upright
 from .render import render, render_clean
-from .spec import DEFAULT_MAX_DURATION, Spec, load_spec, parse_spec
+from .spec import DEFAULT_MAX_DURATION, TEXT_SIZES, Spec, load_spec, parse_spec
 
 HOME_ENV = "SPLITCLIP_HOME"
 KEY_HEADER = "X-Splitclip-Key"
@@ -194,6 +195,25 @@ def _first_words(spec: Spec) -> float | None:
             return round(at + sub.start + min(1.0, (min(sub.end, shot.duration) - sub.start) / 2), 2)
         at += shot.duration
     return None
+
+
+def _look(project: dict[str, Any]) -> dict[str, Any]:
+    """How a clip looks, for “Same as last time”. A ValueError or its like means that the project is damaged."""
+    time: Counter[str] = Counter()
+    for s in project["segments"]:  # parts of a clip can look different: then it is the look that lasts longest
+        layout = s.get("layout") or project["layout"]
+        boxes = {box: s.get(box) or project.get(box) for box in BOXES[layout]}
+        time[json.dumps([layout, boxes])] += s["end"] - s["start"]
+    layout, boxes = json.loads(time.most_common(1)[0][0])
+    size = project.get("size") or "normal"
+    formats = list(dict.fromkeys(resolve(f) for f in project["formats"]))
+    if not formats or size not in TEXT_SIZES:
+        raise ValueError("not a finished clip")
+    for x, y, w, h in boxes.values():
+        if not (0 <= x < x + w <= project["width"] and 0 <= y < y + h <= project["height"]):
+            raise ValueError("a box outside the picture")
+    swap, single = bool(project.get("swap")), bool(project.get("single"))
+    return {"formats": formats, "layout": layout, "size": size, "swap": swap, "single": single, **boxes}
 
 
 def _default_boxes(width: int, height: int) -> dict[str, list[int]]:
@@ -351,9 +371,21 @@ class Studio:
                         "size": sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()),
                     }
                 )  # fmt: skip
-            except (ValueError, KeyError, OSError):
+            except (ValueError, KeyError, TypeError, OSError):
                 continue  # a damaged project must not hide the others
         return found
+
+    def last_look(self, pid: str) -> dict[str, Any]:
+        """The look of the clip that was finished last in another project, or nothing. The sample does not count."""
+        here = self.load(pid)
+        done = [(f.stat().st_mtime, f) for f in self.root.glob("*/spec.json")]  # written when a clip is finished
+        for _, file in sorted(done, reverse=True):
+            with contextlib.suppress(ValueError, LookupError, TypeError, AttributeError, OSError, SplitclipError):
+                project = json.loads(file.with_name("project.json").read_text(encoding="utf-8"))
+                if file.parent.name != pid and project["outputs"] and project["name"] != DEMO:
+                    look, same = _look(project), all(project[k] == here[k] for k in ("width", "height"))
+                    return {k: v for k, v in look.items() if same or not k.endswith("_crop")}
+        return {}
 
     # Background jobs
 
@@ -583,7 +615,8 @@ class Studio:
 
     def report(self, pid: str = "", seen: Iterable[str] = ()) -> str:
         """What a helper needs to know, as text the user reads first. No names, words, paths or links."""
-        lines = [f"splitclip {__version__}{' (Windows app)' if os.environ.get(APP_ENV) else ''}", platform.platform()]
+        how = " (Windows app)" if os.environ.get(APP_ENV) else " (Mac icon)" if os.environ.get(icon.ICON_ENV) else ""
+        lines = [f"splitclip {__version__}{how}", platform.platform()]
         lines.append(f"Python {platform.python_version()}, {platform.machine()}, {os.cpu_count()} cores")
         tools = [f"{name} {'ok' if ok else 'MISSING'}" for name, _, ok, _ in doctor()]
         free = shutil.disk_usage(self.root if self.root.exists() else Path.home()).free / 1e9
@@ -777,6 +810,7 @@ class Handler(BaseHTTPRequestHandler):
                     "version": __version__, "projects": studio.projects(), "tools": tools,
                     "platforms": PLATFORMS, "sizes": SIZES, "home": str(studio.root), "model": speech.ready(),
                     "lacks": fonts.undrawable(), "app": bool(os.environ.get(APP_ENV)), "again": start_again(),
+                    "icon": icon.found(studio.root),
                     "free": shutil.disk_usage(studio.root if studio.root.exists() else Path.home()).free,
                 }
             )  # fmt: skip
@@ -785,6 +819,8 @@ class Handler(BaseHTTPRequestHandler):
         elif parts[:2] == ["api", "project"] and len(parts) == 3:
             project = studio.load(parts[2])
             self._json(project | {"fresh": _fresh(project)})
+        elif parts[:2] == ["api", "project"] and len(parts) == 4 and parts[3] == "last":
+            self._json(studio.last_look(parts[2]))
         elif parts[:2] == ["api", "job"] and len(parts) == 3:
             self._json(studio.job(parts[2], query.get("seen", "")))
         elif parts[0] == "media" and len(parts) == 3 and parts[2] == "source":
@@ -808,6 +844,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(studio.open_demo())
             else:
                 self._json(studio.open_path(str(data["path"])))
+        elif path == "/api/icon":
+            if icon.found(studio.root) is None:
+                return self._fail(404, "Not found")
+            self._json({"icon": icon.make(studio.root, start_again(), bool(data.get("zh")))})
         elif path == "/api/report":
             seen = data.get("seen")
             seen = [str(text)[:2000] for text in seen[:5]] if isinstance(seen, list) else []
@@ -937,8 +977,9 @@ class Server(ThreadingHTTPServer):
     def stop_when_idle(self, minutes: float) -> None:
         while True:
             time.sleep(min(5.0, minutes * 30))
-            busy = any(job["state"] == "running" for job in list(self.studio.jobs.values()))
-            if not busy and time.monotonic() - self.last_seen > minutes * 60:
+            if any(job["state"] == "running" for job in list(self.studio.jobs.values())):
+                self.last_seen = time.monotonic()  # somebody may come back for it, so the time starts after the work
+            elif time.monotonic() - self.last_seen > minutes * 60:
                 return self.shutdown()
 
 

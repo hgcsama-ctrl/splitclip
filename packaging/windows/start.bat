@@ -20,5 +20,5 @@ exit /b %code%
 
 :zipped
 rem Double-clicked inside the zip: Windows copied only this file out. The message is Chinese and English.
-powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show([regex]::Unescape('\u8bf7\u5148\u89e3\u538b\uff1a\u53f3\u952e\u70b9\u8fd9\u4e2a\u538b\u7f29\u5305\uff0c\u9009\u300c\u5168\u90e8\u89e3\u538b\u7f29\u300d\uff0c\u518d\u6253\u5f00\u89e3\u538b\u51fa\u6765\u7684\u6587\u4ef6\u5939\u3002\n\nPlease unzip the whole file first, then start splitclip from the new folder.'), 'splitclip')"
+powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show([regex]::Unescape('\u8bf7\u5148\u89e3\u538b\uff1a\u53f3\u952e\u70b9\u8fd9\u4e2a\u538b\u7f29\u5305\uff0c\u9009\u300c\u5168\u90e8\u89e3\u538b\u7f29\u300d\uff0c\u518d\u6253\u5f00\u89e3\u538b\u51fa\u6765\u7684\u6587\u4ef6\u5939\uff0c\u53cc\u51fb\u91cc\u9762\u7684\u300c\u53cc\u51fb\u6253\u5f00\u4e00\u526a\u300d\u3002\n\nPlease unzip the whole file first, then start splitclip from the new folder.'), [regex]::Unescape('\u4e00\u526a splitclip'))"
 exit /b 1

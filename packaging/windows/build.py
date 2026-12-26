@@ -45,7 +45,7 @@ SOURCES = {
 UNUSED = (
     "bin", "ctranslate2/cudnn64_9.dll", "onnxruntime/quantization", "onnxruntime/tools", "onnxruntime/transformers",
 )  # fmt: skip
-START = "双击打开 splitclip.bat"
+START = "双击打开一剪.bat"
 README = "先看我.txt"
 
 

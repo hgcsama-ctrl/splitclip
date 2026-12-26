@@ -118,7 +118,8 @@ def main(archive: Path) -> None:
     title = ""
     for _ in range(40):
         show = "Get-Process powershell | ForEach-Object MainWindowTitle"
-        title = subprocess.run(["powershell", "-NoProfile", "-Command", show], capture_output=True, text=True).stdout
+        show = ["powershell", "-NoProfile", "-Command", show]
+        title = subprocess.run(show, capture_output=True, text=True, errors="replace").stdout
         if "splitclip" in title or popup.poll() is not None:
             break
         time.sleep(0.5)

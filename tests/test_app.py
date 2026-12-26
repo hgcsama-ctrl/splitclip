@@ -14,6 +14,7 @@ import pytest
 
 from splitclip import __version__, media, speech, srt
 from splitclip.app import (
+    DEMO,
     HOME_ENV,
     KEY_HEADER,
     MIRROR,
@@ -616,6 +617,75 @@ def test_idle_server_stops_but_a_visited_one_does_not(tmp_path):
     thread.join(timeout=10)
     assert not thread.is_alive()
     server.server_close()
+
+
+def test_the_editor_does_not_stop_while_it_works_or_right_after(tmp_path):
+    server = Server(tmp_path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    begin = time.monotonic()
+    server.studio.start("x", "test", lambda log: time.sleep(1.5))
+    server.stop_when_idle(0.01)  # 0.6 s, looked at every 0.3 s
+    assert server.last_seen > begin + 1
+    assert time.monotonic() > server.last_seen + 0.6
+    thread.join(timeout=10)
+    server.server_close()
+
+
+def test_the_look_of_the_last_clip_is_offered(client):
+    root = client.server.studio.root
+    ages = iter(range(100))
+
+    def finished(pid, text=None, **about):  # each one is older than the one before
+        (root / pid).mkdir(parents=True)
+        project = PROJECT | {"id": pid, "name": f"{pid}.mp4", "width": 1920, "height": 1080, "formats": ["9:16"]}
+        project |= {"outputs": [{}], "pic_crop": [420, 0, 1080, 1080]} | about
+        (root / pid / "project.json").write_text(text or json.dumps(project), encoding="utf-8")
+        (root / pid / "spec.json").write_text("{}")
+        when = time.time() - 60 * next(ages)
+        os.utime(root / pid / "spec.json", (when, when))
+
+    def last():
+        return client.json("/api/project/new/last")
+
+    finished("new")
+    assert last() == {}  # its own look is no news
+    finished("sample", name=DEMO)
+    finished("unfinished", outputs=[])
+    finished("cut-off", '{"id": "cut-off", "na')
+    for n, text in enumerate(("[]", "null", "{}", "7")):
+        finished(f"strange-{n}", text)
+    for n, wrong in enumerate((
+        {"layout": "round"}, {"formats": []}, {"formats": ["5:4"]}, {"segments": []}, {"size": "tiny"},
+        {"layout": "crop", "pic_crop": [1, 2]}, {"layout": "crop", "pic_crop": [0, 0, 1921, 9]}, {"layout": "split"},
+    )):  # fmt: skip
+        finished(f"damaged-{n}", **wrong)
+    assert last() == {}
+    # From version 0.3, without all the fields of today.
+    finished("old", layout="crop", formats=["douyin", "bilibili"])
+    look = {"layout": "crop", "size": "normal", "swap": False, "single": False, "formats": ["9:16", "16:9"]}
+    assert last() == look | {"pic_crop": [420, 0, 1080, 1080]}
+    client.json("/api/project/new/save", {"by": "a"})  # a change is not a finished clip: the order stays
+    parts = [{"start": 0, "end": 3}, {"start": 3, "end": 9, "layout": "split", "cam_crop": [1, 2, 3, 4]}]
+    ages = iter([0])
+    finished("parts", segments=parts, scr_crop=[5, 6, 7, 8], size="huge", swap=True, width=1280, height=720)
+    assert last() == look | {"layout": "split", "size": "huge", "swap": True, "formats": ["9:16"]}  # no boxes
+    ages = iter([-1])
+    finished("same", segments=parts, scr_crop=[5, 6, 7, 8], single=True)
+    boxes = {"cam_crop": [1, 2, 3, 4], "scr_crop": [5, 6, 7, 8]}
+    assert last() == look | {"layout": "split", "single": True, "formats": ["9:16"]} | boxes
+
+
+def test_the_chinese_name_is_the_same_everywhere():
+    page = files("splitclip").joinpath("editor.html").read_text(encoding="utf-8")
+    rest = page.replace("一剪 splitclip", "")
+    assert not re.search(r"[\u4e00-\u9fff「，。] ?splitclip|splitclip ?[\u4e00-\u9fff」，。]", rest)
+    assert f"const SAMPLE='{DEMO}'" in page
+    windows = Path(__file__).parents[1] / "packaging" / "windows"
+    [start] = re.findall(r'^START = "(.+)\.bat"', (windows / "build.py").read_text(encoding="utf-8"), re.M)
+    unzip = re.sub(r"\\u(\w{4})", lambda m: chr(int(m[1], 16)), (windows / "start.bat").read_text(encoding="ascii"))
+    for text in (page, (windows / "readme.txt").read_text(encoding="utf-8"), unzip):
+        assert f"「{start}」" in text
 
 
 def test_agent_guide_installs(tmp_path):

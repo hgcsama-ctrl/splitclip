@@ -48,6 +48,7 @@ Don't commit footage, music, sound effects, emotes or fonts you don't own. Tests
 | `media.py` | Everything that calls ffmpeg: probing, colours, rotation, frames |
 | `formats.py` | Output shapes and platform names |
 | `app.py`, `editor.html` | The editor: local web server and its one page |
+| `icon.py` | The icon on the Desktop of a Mac |
 | `speech.py` | Speech to subtitles |
 | `srt.py` | Read and write subtitle files |
 | `ingest.py` | Download, transcribe, write a starter spec |

@@ -59,7 +59,8 @@ def _load(folder: Path) -> tuple[dict[str, Any], list[srt.Cue]]:
     try:
         spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
         cues = [c for c in srt.parse((folder / "transcript.srt").read_text(encoding="utf-8")) if c.lines]
-    except (OSError, ValueError) as e:
+        folder / spec["src"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
         raise SplitclipError(f"{folder} has no transcript. Run `splitclip brief <video>` first.") from e
     return spec, cues
 

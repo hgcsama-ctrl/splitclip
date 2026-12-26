@@ -242,6 +242,14 @@ def test_system_errors_are_ordinary_errors(tmp_path, capsys):
     assert "error" in json.loads(capsys.readouterr().out)
 
 
+@pytest.mark.parametrize("spec", ["{", "{}", "[1]", '{"src": 5}'])
+def test_a_damaged_spec_is_an_ordinary_error(tmp_path, capsys, spec):
+    folder = prepared(tmp_path, CUES)
+    (folder / "spec.json").write_text(spec)
+    assert main(["brief", str(folder)]) == 2
+    assert "splitclip brief <video>" in capsys.readouterr().err
+
+
 def test_boxes_measured_on_the_small_picture_are_refused():
     with pytest.raises(SplitclipError, match="CAM 0,680,470,400 and SCREEN 500,60,1372,960"):
         check_boxes([0, 340, 235, 200], [250, 30, 686, 480], 1920, 1080)

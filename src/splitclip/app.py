@@ -971,6 +971,8 @@ class Handler(BaseHTTPRequestHandler):
         elif parts[:2] == ["api", "project"] and len(parts) == 4:
             pid, action = parts[2], parts[3]
             base, by = data["base"] if isinstance(data.get("base"), dict) else None, str(data.get("by", ""))
+            if action in ("clean", "cover"):  # they are about the clip that this page shows
+                _check(studio.load(pid), base, by, ("segments", "idea"))
             if action == "save":
                 seen = data["seen"] if isinstance(data.get("seen"), dict) else None
                 saved = studio.update(pid, data, base=base, by=by, seen=seen)

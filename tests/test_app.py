@@ -979,6 +979,13 @@ def test_a_tab_with_old_lines_cannot_start_to_listen(client, talk, listener):
     assert "speech" not in [job["kind"] for job in client.server.studio.jobs.values()]
 
 
+def test_a_tab_that_shows_another_clip_cannot_change_the_cover_of_this_one(client, talk):
+    old = client.json(f"{talk}/save", {"by": "a", "base": {}, "segments": [{"start": 1, "end": 9}]})["revs"]
+    client.json(f"{talk}/save", {"by": "b", "base": old, "segments": [{"start": 50, "end": 60}], "idea": 1})
+    for action in ("cover", "clean"):
+        assert client.fails(f"{talk}/{action}", {"at": 1, "by": "a", "base": old}) == 409
+
+
 def test_lines_that_are_there_already_are_not_added_again(client, talk, listener):
     """Version 0.5 can listen to all of a project from 0.6 without noting it."""
     lines = [{"start": float(at), "end": at + 1.0, "text": f"line {at}"} for at in range(100)]

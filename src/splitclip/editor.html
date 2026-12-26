@@ -1803,7 +1803,9 @@ function markOld(){const old=stale();if($('finalview').hidden!==(old||exporting|
 /* A button that saves the finished file `n`, under the name that the video had: the folder name can't hold every letter. */
 function saver(n,o,text,cls,clip=P.clip,takes=P.takes){
   const nice=(/^https?:/.test(P.name)?P.id:P.name.replace(/\.[^.]+$/,'')).replace(/[\\/:*?"<>|]+/g,'-')+(clip>1?t('nth')(clip):'')+'-'+shapeName(o.ratio)+(takes>1?t('take')(takes):'')+n.slice(n.indexOf('.',P.id.length))
-  return el('a',{className:'btn '+cls,href:media(P.id,'out/'+encodeURIComponent(n),'&download='+encodeURIComponent(nice)),textContent:text,onclick:()=>toast(t('saving')(nice))})
+  // With `download`, a file that is not there any more does not take the place of this page.
+  return el('a',{className:'btn '+cls,download:nice,href:media(P.id,'out/'+encodeURIComponent(n),'&download='+encodeURIComponent(nice)),textContent:text,
+    onclick(){toast(t('saving')(nice));fetch(this.href,{method:'HEAD'}).then(r=>r.ok||toast(tr(`${n} is missing. Was it moved or deleted?`)),()=>toast(gone()))}})
 }
 /* The clips that were made from other moments of this video. Nothing takes their place. */
 function drawOthers(){
@@ -1834,7 +1836,7 @@ function drawOutputs(){
 async function goOn(){
   const p=P,button=$('clean').querySelector('button');button.disabled=true
   const open=()=>api(`/api/project/${p.id}/reveal`,{clean:true}).catch(e=>toast(e.message))
-  try{await api(`/api/project/${p.id}/clean`,{});await wait(p.id,'exportstatus',()=>P===p)}catch(e){if(P===p){say('exportstatus',e.message,true);button.disabled=false}return}
+  try{await api(`/api/project/${p.id}/clean`,{by:ME,base:p.revs||{}});await wait(p.id,'exportstatus',()=>P===p)}catch(e){if(P===p){say('exportstatus',e.message,true);button.disabled=false}return}
   open();if(P!==p||!$('clean'))return
   const steps=p.outputs.some(o=>o.words!==false)?['clean1','clean2','clean3']:['clean1']
   $('clean').replaceChildren(el('b',{textContent:'✓ '+t('cleandone')}),el('ol',{},...steps.map(k=>el('li',{textContent:t(k)}))),el('div',{className:'row'},el('button',{className:'small',textContent:t('cleanopen'),onclick:open})))
@@ -1846,7 +1848,7 @@ let moved=false // until the finished video is played or moved, it shows its cov
 for(const e of['play','seeking'])$('final').addEventListener(e,()=>moved=true)
 $('ascover').onclick=async()=>{
   const p=P,at=$('final').currentTime;if(!moved)return toast(t('coverset'))
-  try{await api(`/api/project/${p.id}/cover`,{at});if(P!==p)return;made=Date.now();shownFiles=null;$('outputs').querySelectorAll('img').forEach(n=>n.src=n.src.replace(/&v=\d+/,'&v='+made));toast(t('coverset'))}catch(e){toast(e.message)}
+  try{await api(`/api/project/${p.id}/cover`,{at,by:ME,base:p.revs||{}});if(P!==p)return;made=Date.now();shownFiles=null;$('outputs').querySelectorAll('img').forEach(n=>n.src=n.src.replace(/&v=\d+/,'&v='+made));toast(t('coverset'))}catch(e){toast(e.message)}
 }
 $('export').onclick=()=>make()
 async function make(){

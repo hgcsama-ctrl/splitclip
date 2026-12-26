@@ -3,7 +3,7 @@
 It holds Python, splitclip with all its packages, ffmpeg and the speech model, so nothing is downloaded on
 the user's computer. Everything is fetched as finished files, so this runs on any system with Python 3.13:
 
-    python packaging/windows/build.py dist/splitclip-0.6.0-py3-none-any.whl
+    python packaging/windows/build.py dist/splitclip-0.7.0-py3-none-any.whl
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ SOURCES = {
 UNUSED = (
     "bin", "ctranslate2/cudnn64_9.dll", "onnxruntime/quantization", "onnxruntime/tools", "onnxruntime/transformers",
 )  # fmt: skip
-START = "双击打开 splitclip.bat"
+START = "双击打开一剪.bat"
 README = "先看我.txt"
 
 

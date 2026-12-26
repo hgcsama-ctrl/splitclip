@@ -1,9 +1,9 @@
-splitclip：把长视频剪成带双语字幕的短视频
+一剪 splitclip：把长视频剪成带双语字幕的短视频
 
 怎么用
 1. 先把整个压缩包解压出来（右键，全部解压缩），不要在压缩包里直接双击。
    解压后将近 1 GB，放 D 盘或「下载」文件夹都行。桌面如果会同步到 OneDrive，就别放桌面。
-2. 打开解压出来的文件夹，双击「双击打开 splitclip」。
+2. 打开解压出来的文件夹，双击「双击打开一剪」。
    Windows 问要不要运行，点「运行」；如果写着「Windows 已保护你的电脑」，点「更多信息」，再点「仍要运行」。
 3. 浏览器会自动打开编辑器。旁边的黑色窗口别关，剪完再关。
 
@@ -25,7 +25,7 @@ splitclip：把长视频剪成带双语字幕的短视频
 splitclip: turn long videos into short clips with bilingual subtitles
 
 1. Unzip the whole file first (right-click, Extract All).
-2. Open the new folder and double-click "双击打开 splitclip", which means "double-click to open". If Windows warns you, choose "More info", then "Run anyway".
+2. Open the new folder and double-click "双击打开一剪", which means "double-click to open splitclip". If Windows warns you, choose "More info", then "Run anyway".
 3. The editor opens in your browser. Keep the black window open while you work.
 
 Everything is included: nothing to install, no account, and your videos stay on this computer.

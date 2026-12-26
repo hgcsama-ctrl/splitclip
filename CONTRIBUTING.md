@@ -15,7 +15,7 @@ pip install -e ".[dev]"
 splitclip doctor
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. Add `speech` to the extras to work on speech recognition: `pip install -e ".[dev,speech]"`.
+On Windows, activate with `.venv\Scripts\activate`. Add `speech` to the extras to work on speech recognition or on finding faces: `pip install -e ".[dev,speech]"`.
 
 ## Before you open a pull request
 
@@ -25,7 +25,7 @@ ruff format --check .
 pytest
 ```
 
-`pytest -m "not ffmpeg"` runs only the fast tests.
+`pytest -m "not ffmpeg"` runs only the fast tests, and `pytest -n auto` uses all of your processor.
 
 - Add a test for each bug fix or new behaviour.
 - If you change the spec, update `spec.py`, `docs/spec.md` and `docs/spec.schema.json` together.
@@ -48,7 +48,9 @@ Don't commit footage, music, sound effects, emotes or fonts you don't own. Tests
 | `media.py` | Everything that calls ffmpeg: probing, colours, rotation, frames |
 | `formats.py` | Output shapes and platform names |
 | `app.py`, `editor.html` | The editor: local web server and its one page |
+| `icon.py` | The icon on the Desktop of a Mac |
 | `speech.py` | Speech to subtitles |
+| `faces.py`, `yunet.onnx` | Find the streamer's camera window, or the one person in a picture |
 | `srt.py` | Read and write subtitle files |
 | `ingest.py` | Download, transcribe, write a starter spec |
 | `audit.py` | Check finished clips and the local setup |

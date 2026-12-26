@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import threading
@@ -9,24 +10,30 @@ import urllib.error
 import urllib.request
 from importlib.resources import files
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from splitclip import __version__, media, speech, srt
 from splitclip.app import (
+    DEMO,
     HOME_ENV,
     KEY_HEADER,
     MIRROR,
     RUNNING,
     Server,
+    Studio,
     _already_open,
     _ask,
     _first_words,
+    _fresh,
     _replace,
+    _shared,
     build_spec,
     serve,
 )  # fmt: skip
-from splitclip.errors import SplitclipError
+from splitclip.demo import CAM_BOX
+from splitclip.errors import Conflict, SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
 from splitclip.spec import parse_spec
@@ -58,6 +65,23 @@ def test_a_line_inside_another_is_not_lost():
     cues = [{"start": 0.0, "end": 5.0, "text": "long"}, {"start": 1.0, "end": 3.0, "text": "inside"}]
     spec = parse_spec(build_spec(PROJECT | {"cues": cues, "segments": [{"start": 0, "end": 5}]}))
     assert [(s.start, s.end, s.text) for s in spec.shots[0].subs] == [(0, 1, "long"), (1, 3, "inside")]
+
+
+def test_a_line_goes_on_where_only_the_boxes_change():
+    cues = [{"start": 1.0, "end": 5.2, "text": "over it"}, {"start": 6.0, "end": 7.0, "text": "next"}]
+    parts = [{"start": 0.0, "end": 5.0}, {"start": 5.0, "end": 8.0, "layout": "split"}]
+
+    def lines(*parts):
+        project = PROJECT | {"cam_crop": [0, 0, 64, 64], "scr_crop": [9, 9, 64, 64], "cues": cues, "segments": parts}
+        return [[(s.start, s.end, s.text) for s in shot.subs] for shot in parse_spec(build_spec(project)).shots]
+
+    assert lines(*parts) == [[(1, 5, "over it")], [(0, 0.2, "over it"), (1, 2, "next")]]
+    assert lines(parts[0], parts[1] | {"start": 5.01}) == [[(1, 5, "over it")], [(0.99, 1.99, "next")]]  # a flash
+    # The boxes change a few frames after the start: the first picture of the clip has its words already.
+    assert lines({"start": 0.85, "end": 0.95}, {"start": 0.95, "end": 5}) == [
+        [(0, 0.1, "over it")],
+        [(0, 4.05, "over it")],
+    ]
 
 
 def test_translation_can_be_the_main_line():
@@ -282,7 +306,8 @@ def test_upload_edit_and_export(client, demo_dir):
     assert client.json(f"/api/project/{pid}/save", {"segments": edits["segments"]})["fresh"]
     studio = client.server.studio
     old = studio.load(pid)
-    del old["made"]  # a project from before 0.4
+    for key in ("made", "clips", "clip"):  # a project from before 0.4
+        del old[key]
     studio.save(old)
     assert client.json(f"/api/project/{pid}")["fresh"]
     assert not client.json(f"/api/project/{pid}/save", {"size": "huge"})["fresh"]
@@ -294,6 +319,171 @@ def test_upload_edit_and_export(client, demo_dir):
     )
     client.json(f"/api/project/{pid}/delete", {})
     assert not folder.exists() and client.json("/api/state")["projects"] == []
+
+
+@pytest.fixture
+def studio(tmp_path, monkeypatch):
+    """A project of 200 seconds, and a stand-in for ffmpeg that writes down what it was asked for."""
+
+    def write(spec, out, log, ratio, name):
+        out.mkdir(parents=True, exist_ok=True)
+        made = {"video": out / f"{name}.mp4", "srt": out / f"{name}.srt", "cover": out / f"{name}.jpg"}
+        for file in made.values():
+            file.write_text(f"{spec.shots[0].start:g}", encoding="utf-8")
+        return SimpleNamespace(**made, duration=spec.duration)
+
+    monkeypatch.setattr("splitclip.app.render", write)
+    monkeypatch.setattr("splitclip.app.render_clean", lambda *a: [write(*a).video])
+    monkeypatch.setattr("splitclip.app.audit", lambda _: SimpleNamespace(problems=["subtitle file has no cues"]))
+    studio = Studio(tmp_path)
+    (tmp_path / "talk").mkdir()
+    more = {"id": "talk", "duration": 200.0, "has_audio": True, "formats": ["9:16"], "outputs": []}
+    studio.save(PROJECT | more | {"segments": [{"start": 10.0, "end": 40.0}]})
+    return studio
+
+
+def make(studio, job="export", **changes):
+    studio.update("talk", changes)
+    getattr(studio, job)("talk")
+    return finished(studio)
+
+
+def finished(studio):
+    while studio.job("talk")["state"] == "running":
+        time.sleep(0.01)
+    assert studio.job("talk")["state"] == "done", studio.job("talk")["error"]
+    return studio.load("talk")
+
+
+def test_every_moment_of_a_video_keeps_its_finished_clip(studio):
+    out = studio.root / "talk" / "out"
+    second = {"segments": [{"start": 100.0, "end": 130.0}], "idea": 1, "title": "B", "title_for": [100, 130]}
+    first = {"segments": [{"start": 10.0, "end": 40.0}], "idea": 0, "title": "A", "title_for": [10, 40]}
+    make(studio, **first)
+    make(studio, "clean")
+    chosen = studio.update("talk", second)
+    assert (chosen["outputs"], chosen["clip"], _fresh(chosen)) == ([], 0, True)  # nothing was made from this one yet
+    with pytest.raises(SplitclipError, match="not been made"):
+        studio.clean("talk")
+    both = make(studio)
+    assert [(c["n"], c["idea"], c["title"], c["outputs"][0]["video"]) for c in both["clips"]] == [
+        (1, 0, "A", "talk-9x16.mp4"),
+        (2, 1, "B", "talk-2-9x16.mp4"),
+    ]
+    make(studio, "clean")
+    words = {f.relative_to(out).as_posix(): f.read_text(encoding="utf-8") for f in out.rglob("*.mp4")}
+    assert words == {
+        "talk-9x16.mp4": "10", "talk-2-9x16.mp4": "100",
+        "clean/talk-9x16.mp4": "10", "clean-2/talk-2-9x16.mp4": "100",
+    }  # fmt: skip
+
+    # Back at the first one, its clip is there as it was. With other ends it is the same clip in a new version.
+    back = studio.update("talk", first)
+    assert (back["outputs"][0]["video"], back["takes"], _fresh(back)) == ("talk-9x16.mp4", 1, True)
+    longer = studio.update("talk", {"segments": [{"start": 8.0, "end": 50.0}]})
+    assert longer["clip"] == 1 and not _fresh(longer)
+    again = make(studio)
+    assert [(c["n"], c["takes"], c["parts"][0]["start"]) for c in again["clips"]] == [(1, 2, 8.0), (2, 1, 100.0)]
+    assert (out / "talk-9x16.mp4").read_text() == "8" and (out / "talk-2-9x16.mp4").read_text() == "100"
+    assert not (out / "clean").exists() and (out / "clean-2").exists()  # only what was made from the old version
+
+    # Two suggestions that share most of their time are still two clips.
+    assert studio.update("talk", {"segments": [{"start": 20.0, "end": 60.0}], "idea": 2})["clip"] == 0
+
+
+def test_only_a_small_change_replaces_a_finished_clip(studio):
+    def choose(*parts):
+        return studio.update("talk", {"segments": [{"start": float(a), "end": float(b)} for a, b in parts]})["clip"]
+
+    # Two clips, one part with both of them, a highlight out of the first, and that first one with another moment.
+    for parts in ([(10, 40)], [(45, 70)], [(10, 70)], [(18, 28)], [(10, 40), (100, 125)]):
+        assert choose(*parts) == 0
+        make(studio)
+    # All are still there, and with slightly other ends it is the nearest one that gets a new version.
+    assert [choose((12, 40)), choose((44, 70)), choose((10, 68)), choose((18, 27))] == [1, 2, 3, 4]
+    assert choose((20, 50)) == 0 and choose((10, 55)) == 3
+
+
+def test_a_clip_that_is_done_while_another_moment_is_chosen(studio, monkeypatch):
+    go = threading.Event()
+    render = sys.modules["splitclip.app"].render
+    monkeypatch.setattr("splitclip.app.render", lambda *a: go.wait(5) and render(*a))
+    studio.export("talk")
+    studio.update("talk", {"segments": [{"start": 100.0, "end": 130.0}]})
+    go.set()
+    now = finished(studio)
+    assert now["outputs"] == [] and [c["n"] for c in now["clips"]] == [1]  # kept, but not shown as made from this one
+
+
+def test_suggestions_do_not_make_a_clip_old(studio):
+    assert _fresh(make(studio))
+    ideas = [{"title": "A", "why": "B", "parts": [{"start": 60.0, "end": 90.0}]}]
+    saved = studio.update("talk", {"ideas": ideas, "title": "C"}, by="one")
+    assert _fresh(saved) and saved["ideas"] == ideas and len(saved["outputs"]) == 1
+    with pytest.raises(Conflict):  # another tab does not know them yet
+        studio.update("talk", {"ideas": []}, base={"ideas": 0}, by="two")
+
+
+def test_a_project_from_before_there_were_several_clips(studio):
+    old = make(studio)
+    for key in ("clips", "clip"):
+        del old[key]
+    studio.save(old)
+    assert _fresh(studio.load("talk")) and len(studio.load("talk")["clips"]) == 1
+    studio.update("talk", {"segments": [{"start": 100.0, "end": 130.0}]})
+    assert [c["outputs"][0]["video"] for c in make(studio)["clips"]] == ["talk-9x16.mp4", "talk-2-9x16.mp4"]
+    # Another part was already chosen in the older version: the finished clip is not made from that.
+    studio.save(old | {"segments": [{"start": 60.0, "end": 90.0}]})
+    assert (studio.load("talk")["clip"], studio.load("talk")["outputs"]) == (0, [])
+    assert [c["parts"][0]["start"] for c in make(studio)["clips"]] == [10.0, 60.0]
+
+
+def test_each_clip_keeps_the_cover_that_was_chosen_for_it(studio, monkeypatch):
+    monkeypatch.setattr("splitclip.app.grab_frame", lambda *_: None)
+    first, second = ({"segments": [{"start": s, "end": s + 30}], "idea": n} for n, s in enumerate((10.0, 25.0)))
+
+    def cover_of(name):
+        return json.loads((studio.root / "talk" / f"{name}.json").read_text(encoding="utf-8")).get("cover_at")
+
+    make(studio, **first)
+    studio.cover("talk", 20.0)
+    make(studio, **second)
+    assert cover_of("spec-2") != 5.0  # that moment is in both clips, but it was chosen for the other one
+    studio.cover("talk", 7.0)
+    make(studio, **first, size="huge")
+    make(studio, **second)
+    assert (cover_of("spec"), cover_of("spec-2")) == (20.0, 7.0)
+    # A project from 0.6 has one clip, and its cover belongs to that.
+    old = studio.update("talk", first)
+    for key in ("clips", "clip"):
+        del old[key]
+    studio.save(old)
+    studio.update("talk", second | {"idea": None})
+    make(studio, **first | {"idea": None})
+    assert cover_of("spec") == 20.0
+
+
+def test_a_finished_clip_can_be_deleted(studio):
+    out, first, second = studio.root / "talk" / "out", {"start": 10.0, "end": 40.0}, {"start": 100.0, "end": 130.0}
+    for part in (first, second):
+        make(studio, segments=[part])
+        make(studio, "clean")
+    make(studio, segments=[first], formats=["9:16", "3:4"])
+    make(studio, formats=["9:16"])  # the file in the other shape is still there
+    assert [c["n"] for c in studio.discard("talk", 2)] == [1]
+    assert not [f for f in studio.root.rglob("*-2*")] and studio.load("talk")["clip"] == 1
+    assert studio.discard("talk", 1) == [] and not list(out.rglob("*")) and not list(studio.root.glob("*/spec*"))
+    assert (studio.load("talk")["outputs"], studio.load("talk")["clip"]) == ([], 0)
+    assert make(studio)["clips"][0]["n"] == 1
+
+
+def test_how_much_two_choices_share():
+    def share(a, b):
+        return _shared(*([{"start": s, "end": e} for s, e in parts] for parts in (a, b)))
+
+    assert share([(0, 10)], [(10, 20)]) == 0
+    assert share([(0, 10)], [(2, 4)]) == 0.2  # one inside the other
+    assert share([(0, 10), (20, 30)], [(5, 25)]) == 0.5
 
 
 @pytest.mark.ffmpeg
@@ -313,7 +503,7 @@ def test_a_clip_can_go_to_another_editor(client, demo_dir, monkeypatch):
     # An attempt that failed changes nothing about the clip that is there.
     spec = client.server.studio.folder(pid) / "spec.json"
     before = spec.read_bytes()
-    revs = client.json(f"/api/project/{pid}/save", {"segments": [{"start": 0.5, "end": 9}]})["revs"]
+    revs = client.json(f"/api/project/{pid}/save", {"segments": [{"start": 0.5, "end": 3.5}]})["revs"]
 
     def fail(*_):
         raise SplitclipError("no")
@@ -568,6 +758,108 @@ def test_only_the_chosen_part_is_listened_to(client, talk, listener):
     assert saved["heard"] == [[0.0, 100.0]]
 
 
+class Finder:
+    """A stand-in for faces.looks that waits until it is told to go on."""
+
+    def __init__(self):
+        self.go, self.asked = threading.Semaphore(0), []
+
+    def __call__(self, video, info, parts, ratio, log):
+        self.asked.append((parts, ratio))
+        log("looking for the face 40%")
+        while not self.go.acquire(timeout=0.02):
+            media.check_cancelled()
+        media.check_cancelled()
+        return [{"start": a, "end": b, "layout": "fit"} for a, b in parts]
+
+
+@pytest.fixture
+def finder(monkeypatch):
+    finder = Finder()
+    monkeypatch.setattr("splitclip.faces.looks", finder)
+    monkeypatch.setattr("splitclip.app.probe", lambda _: None)
+    return finder
+
+
+def test_the_streamer_is_found_beside_other_work(client, talk, listener, finder):
+    client.json(f"{talk}/transcribe", {})  # goes on all the time, and holds the lock for heavy work
+    revs = client.json(talk).get("revs")
+    ask = {"parts": [[1, 2.5]], "ratio": "9:16", "about": "first"}
+    assert client.json(f"{talk}/faces", ask) == {"job": "talk+faces"}
+    until(lambda: client.json("/api/job/talk%2Bfaces")["message"] == "looking for the face 40%")
+    finder.go.release()
+    looks = [{"start": 1.0, "end": 2.5, "layout": "fit"}]
+    assert client.finish("talk%2Bfaces") == {"first": looks}
+    assert client.json("/api/job/talk")["state"] == "running"
+    saved = client.json(talk)
+    assert (saved["found"], saved.get("revs")) == ({"first": looks}, revs)  # it is no change that a tab has to know
+    listener.go.release(99)
+    client.finish("talk")
+    assert client.json(talk)["found"] == {"first": looks}
+
+
+def test_only_the_last_question_about_the_streamer_counts(client, talk, finder):
+    for n in range(3):
+        client.json(f"{talk}/faces", {"parts": [[n, n + 1]], "ratio": "3:4", "about": f"question {n}"})
+        until(lambda n=n: len(finder.asked) == n + 1)
+    finder.go.release(3)
+    assert [*client.finish("talk%2Bfaces")] == ["question 2"] and [*client.json(talk)["found"]] == ["question 2"]
+    finder.go.release(99)
+    for n in range(20):  # the answers for other moments stay, but not for ever
+        client.json(f"{talk}/faces", {"parts": [[n, n + 1]], "ratio": "3:4", "about": str(n)})
+        client.finish("talk%2Bfaces")
+    assert [*client.json(talk)["found"]] == [str(n) for n in range(8, 20)]
+
+
+def test_a_project_can_be_deleted_while_it_looks_for_the_streamer(client, talk, finder):
+    client.json(f"{talk}/faces", {"parts": [[1, 2]], "ratio": "9:16", "about": "x"})
+    until(lambda: finder.asked)
+    client.json(f"{talk}/delete", {})
+    assert client.json("/api/job/talk%2Bfaces")["state"] == "cancelled"
+    assert not (client.server.studio.root / "talk").exists()
+
+
+def test_a_search_that_fails_is_only_in_the_report(client, talk, monkeypatch):
+    def looks(*_):
+        raise RuntimeError("no such model")
+
+    monkeypatch.setattr("splitclip.faces.looks", looks)
+    monkeypatch.setattr("splitclip.app.probe", lambda _: None)
+    client.json(f"{talk}/faces", {"parts": [[1, 2]], "ratio": "9:16", "about": "x"})
+    until(lambda: client.json("/api/job/talk%2Bfaces")["state"] == "failed")
+    assert "no such model" in client.json("/api/report", {})["text"]
+    assert "found" not in client.json(talk)
+    client.json(f"{talk}/save", {"layout": "crop"})  # the project works as before
+
+
+def test_boxes_from_before_the_streamer_was_found_are_left_alone(client, talk):
+    studio, size = client.server.studio, {"width": 1920, "height": 1080}
+    first = {"cam_crop": [0, 720, 480, 360], "scr_crop": [480, 0, 1440, 1080], "pic_crop": [420, 0, 1080, 1080]}
+    old = studio.load("talk") | size | first | {"layout": "fit"}
+
+    def opened(**changes):
+        (studio.root / "talk" / "project.json").write_text(json.dumps(old | changes), encoding="utf-8")
+        project = studio.load("talk")
+        return project.get("boxed"), project.get("chosen")
+
+    assert opened() == (None, None)
+    assert opened(layout="split") == (None, True)  # only a picture was chosen
+    assert opened(layout="split", cam_crop=[0, 700, 480, 360]) == ("own", True)
+    assert opened(segments=[{"start": 0, "end": 5}, {"start": 5, "end": 9, "look": 1, "layout": "crop"}])[0] == "own"
+    assert opened(cam_crop=[0, 700, 480, 360], boxed="9:16 [[0,9]]") == ("9:16 [[0,9]]", None)  # from this version
+
+
+@pytest.mark.ffmpeg
+@pytest.mark.parametrize("ready", [True, False])
+def test_the_sample_shows_the_trick_where_it_works(client, demo_dir, monkeypatch, ready):
+    monkeypatch.setattr("splitclip.faces.ready", lambda: ready)
+    monkeypatch.setattr("splitclip.demo.write_demo", lambda to: shutil.copytree(demo_dir, to, dirs_exist_ok=True))
+    assert client.json("/api/state")["faces"] is ready
+    project = client.json(f"/api/project/{client.json('/api/open', {'demo': True})['id']}")
+    assert (project["layout"], project.get("boxed")) == (("fit", None) if ready else ("split", "own"))
+    assert (project["cam_crop"] == list(CAM_BOX)) != ready
+
+
 def test_a_second_start_opens_the_editor_that_is_running(tmp_path, monkeypatch):
     opened, told = [], []
     monkeypatch.setenv(HOME_ENV, str(tmp_path))
@@ -618,6 +910,82 @@ def test_idle_server_stops_but_a_visited_one_does_not(tmp_path):
     server.server_close()
 
 
+def test_the_editor_does_not_stop_while_it_works_or_right_after(tmp_path):
+    server = Server(tmp_path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    begin = time.monotonic()
+    server.studio.start("x", "test", lambda log: time.sleep(1.5))
+    server.stop_when_idle(0.01)  # 0.6 s, looked at every 0.3 s
+    assert server.last_seen > begin + 1
+    assert time.monotonic() > server.last_seen + 0.6
+    thread.join(timeout=10)
+    server.server_close()
+
+
+def test_the_look_of_the_last_clip_is_offered(client):
+    root = client.server.studio.root
+    ages = iter(range(100))
+
+    def finished(pid, text=None, **about):  # each one is older than the one before
+        (root / pid).mkdir(parents=True)
+        project = PROJECT | {"id": pid, "name": f"{pid}.mp4", "width": 1920, "height": 1080, "formats": ["9:16"]}
+        project |= {"outputs": [{}], "pic_crop": [420, 0, 1080, 1080]} | about
+        (root / pid / "project.json").write_text(text or json.dumps(project), encoding="utf-8")
+        (root / pid / "spec.json").write_text("{}")
+        when = time.time() - 60 * next(ages)
+        os.utime(root / pid / "spec.json", (when, when))
+
+    def last():
+        return client.json("/api/project/new/last")
+
+    finished("new")
+    assert last() == {}  # its own look is no news
+    finished("sample", name=DEMO)
+    finished("unfinished", outputs=[])
+    finished("cut-off", '{"id": "cut-off", "na')
+    for n, text in enumerate(("[]", "null", "{}", "7")):
+        finished(f"strange-{n}", text)
+    for n, wrong in enumerate((
+        {"layout": "round"}, {"formats": []}, {"formats": ["5:4"]}, {"segments": []}, {"size": "tiny"},
+        {"layout": "crop", "pic_crop": [1, 2]}, {"layout": "crop", "pic_crop": [0, 0, 1921, 9]}, {"layout": "split"},
+    )):  # fmt: skip
+        finished(f"damaged-{n}", **wrong)
+    assert last() == {}
+    # From version 0.3, without all the fields of today.
+    finished("old", layout="crop", formats=["douyin", "bilibili"])
+    look = {"layout": "crop", "size": "normal", "swap": False, "single": False, "formats": ["9:16", "16:9"]}
+    assert last() == look | {"pic_crop": [420, 0, 1080, 1080]}
+    client.json("/api/project/new/save", {"by": "a"})  # a change is not a finished clip: the order stays
+    parts = [{"start": 0, "end": 3}, {"start": 3, "end": 9, "layout": "split", "cam_crop": [1, 2, 3, 4]}]
+    ages = iter([0])
+    finished("parts", segments=parts, scr_crop=[5, 6, 7, 8], size="huge", swap=True, width=1280, height=720)
+    assert last() == look | {"layout": "split", "size": "huge", "swap": True, "formats": ["9:16"]}  # no boxes
+    ages = iter([-1])
+    finished("same", segments=parts, scr_crop=[5, 6, 7, 8], single=True)
+    boxes = {"cam_crop": [1, 2, 3, 4], "scr_crop": [5, 6, 7, 8]}
+    assert last() == look | {"layout": "split", "single": True, "formats": ["9:16"]} | boxes
+    # The second clip of a video counts, also when the next moment is chosen there already.
+    os.utime(root / "old" / "spec.json", (1, 1))
+    (root / "old" / "spec-2.json").write_text("{}")
+    os.utime(root / "old" / "spec-2.json", (time.time() + 99,) * 2)
+    old = json.loads((root / "old" / "project.json").read_text(encoding="utf-8"))
+    (root / "old" / "project.json").write_text(json.dumps(old | {"outputs": [], "clips": [{}, {}]}))
+    assert last()["layout"] == "crop"
+
+
+def test_the_chinese_name_is_the_same_everywhere():
+    page = files("splitclip").joinpath("editor.html").read_text(encoding="utf-8")
+    rest = page.replace("一剪 splitclip", "")
+    assert not re.search(r"[\u4e00-\u9fff「，。] ?splitclip|splitclip ?[\u4e00-\u9fff」，。]", rest)
+    assert f"const SAMPLE='{DEMO}'" in page
+    windows = Path(__file__).parents[1] / "packaging" / "windows"
+    [start] = re.findall(r'^START = "(.+)\.bat"', (windows / "build.py").read_text(encoding="utf-8"), re.M)
+    unzip = re.sub(r"\\u(\w{4})", lambda m: chr(int(m[1], 16)), (windows / "start.bat").read_text(encoding="ascii"))
+    for text in (page, (windows / "readme.txt").read_text(encoding="utf-8"), unzip):
+        assert f"「{start}」" in text
+
+
 def test_agent_guide_installs(tmp_path):
     paths = install_skill(skill_text(), tmp_path)
     assert len(paths) == 2
@@ -631,6 +999,13 @@ def test_a_tab_with_old_lines_cannot_start_to_listen(client, talk, listener):
     client.json(f"{talk}/save", {"by": "b", "base": old, **mine})
     assert client.fails(f"{talk}/transcribe", {"by": "a", "base": old}) == 409
     assert "speech" not in [job["kind"] for job in client.server.studio.jobs.values()]
+
+
+def test_a_tab_that_shows_another_clip_cannot_change_the_cover_of_this_one(client, talk):
+    old = client.json(f"{talk}/save", {"by": "a", "base": {}, "segments": [{"start": 1, "end": 9}]})["revs"]
+    client.json(f"{talk}/save", {"by": "b", "base": old, "segments": [{"start": 50, "end": 60}], "idea": 1})
+    for action in ("cover", "clean"):
+        assert client.fails(f"{talk}/{action}", {"at": 1, "by": "a", "base": old}) == 409
 
 
 def test_lines_that_are_there_already_are_not_added_again(client, talk, listener):

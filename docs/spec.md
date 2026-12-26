@@ -79,6 +79,8 @@ In `16:9` every shot shows the whole picture with subtitles on top of it, becaus
 
 Each shot has its own layout and boxes. To change them in the middle of a sentence, end one shot and start the next at the same source time: the sound goes on without a break.
 
+`splitclip faces talk.mp4 --from 332 --to 338 --json` finds the boxes for you. It prints one or more shots with `start`, `end`, `layout` and the boxes that the layout needs, and starts a new one where the camera window moves, grows or goes away.
+
 `pic_crop` is shown whole. A square leaves room for the subtitles below it. A box as tall and narrow as the clip fills it, and the subtitles go on the picture.
 
 ## Subtitle

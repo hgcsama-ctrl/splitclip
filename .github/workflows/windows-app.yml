@@ -28,6 +28,8 @@ jobs:
       TAG: ${{ github.event.release.tag_name }}
     steps:
       - run: |
+          # A release made by hand can bring its app along.
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -x splitclip-windows.zip; then exit 0; fi
           before=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName,isLatest --jq '.[].tagName' | grep -vx "$TAG" | head -1)
           if gh release download "$before" -p splitclip-windows.zip -p ffmpeg-source.zip; then
             gh release upload "$TAG" splitclip-windows.zip ffmpeg-source.zip

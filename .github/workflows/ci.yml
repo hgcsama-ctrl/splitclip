@@ -54,4 +54,4 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk ${{ matrix.python == '3.13' && 'ffmpeg' || '' }}
       - run: pip install -e ".[dev]"
       - run: splitclip doctor
-      - run: pytest
+      - run: pytest -n auto

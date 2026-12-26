@@ -8,7 +8,7 @@ dynamic = ["version"]
 description = "Turn long videos into short clips with bilingual subtitles, on your own computer."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE", "packaging/windows/licenses/opencc.txt"]
+license-files = ["LICENSE", "packaging/windows/licenses/opencc.txt", "packaging/windows/licenses/yunet.txt"]
 requires-python = ">=3.10"
 authors = [{ name = "hgcsama-ctrl" }]
 keywords = ["ffmpeg", "subtitles", "bilingual", "shorts", "tiktok", "video-editing", "whisper", "vertical-video", "video-editor", "agent-skills"]
@@ -27,7 +27,7 @@ dependencies = ["Pillow>=10.1", "imageio-ffmpeg>=0.6"]
 speech = ["faster-whisper>=1.1"]
 download = ["yt-dlp"]
 all = ["splitclip[speech,download]"]
-dev = ["pytest>=8", "ruff>=0.6", "jsonschema>=4.20"]
+dev = ["pytest>=8", "pytest-xdist>=3", "numpy", "ruff>=0.6", "jsonschema>=4.20"]
 
 [project.scripts]
 splitclip = "splitclip.cli:main"

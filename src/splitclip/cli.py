@@ -13,9 +13,9 @@ from dataclasses import asdict, is_dataclass
 from pathlib import Path
 from typing import Any, NoReturn
 
-from . import __version__, app
+from . import __version__, app, faces, icon
 from .audit import audit, checkup
-from .brief import CUT, brief, clips_in, clock, cut, describe, for_editor
+from .brief import CUT, brief, clips_in, clock, cut, describe, end_of, for_editor
 from .demo import write_demo
 from .errors import SplitclipError
 from .formats import CHOICES, resolve
@@ -26,7 +26,7 @@ from .skill import install_skill, skill_text
 from .spec import SpecError, check_sources, load_spec
 from .speech import MODEL_ENV
 
-COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "ingest", "validate", "render", "audit", "skill")
+COMMANDS = ("ui", "doctor", "demo", "brief", "cut", "faces", "ingest", "validate", "render", "audit", "skill")
 
 
 def _log(message: str) -> None:
@@ -99,6 +99,17 @@ def _cut(args: argparse.Namespace) -> int:
     result = cut(args.folder, answer, ratios, args.out, name)
     _emit(result, args.json, describe(result))
     return int(bool(result.problems))
+
+
+def _faces(args: argparse.Namespace) -> int:
+    if not faces.ready():
+        raise SplitclipError('The face finder is missing: pip install "splitclip[all]"')
+    info = probe(args.video)
+    part = (args.first, min(end_of(info, args.first, args.last), info.duration))
+    log = _log if sys.stderr.isatty() else lambda _: None  # it takes seconds, and an agent pays for every line
+    looks = faces.looks(args.video, info, [part], resolve(args.format), log)
+    _emit(looks, args.json, "\n".join(map(faces.line, looks)))
+    return 0
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -178,6 +189,21 @@ def _open_brief(given: Path) -> str:
     return studio.create(name, video, title, made_from=made_from, **fields)["id"]
 
 
+def _port(text: str) -> int:
+    if not text.isdecimal() or int(text) > 65535:
+        raise argparse.ArgumentTypeError(f"{text} is not a port: a number from 1 to 65535, or 0 for any free one")
+    return int(text)
+
+
+def _minutes(text: str) -> float:
+    try:
+        if (minutes := float(text)) >= 0:
+            return minutes
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(f"{text} is not a number of minutes")
+
+
 def _ui(args: argparse.Namespace) -> int:
     pid = _open_brief(Path(args.video)) if _is_brief(args.video) else ""
 
@@ -186,13 +212,16 @@ def _ui(args: argparse.Namespace) -> int:
             f"splitclip is open at {url}\n"
             "If no page appeared, copy that address into your browser.\n"
             "Keep this window open while you edit. Press Ctrl+C to stop.\n\n"
-            "编辑器已经在浏览器里打开。没看到的话，把上面 http 开头的整串地址复制到浏览器。\n"
+            "一剪 splitclip 已经在浏览器里打开。没看到的话，把上面 http 开头的整串地址复制到浏览器。\n"
             "剪片的时候别关这个窗口，用完再关。"
         )
-        if again := app.start_again():
+        if name := icon.found(app.home()):
+            text += f"\n\nNext time, double-click the icon “{name}” / 下次再用，双击「{name}」的图标就行。"
+        elif again := app.start_again():
             text += f"\n\nNext time, start it with / 下次再用，在终端里输入：\n{again}"
         if not new:
-            text = f"splitclip was open already: {url}\nsplitclip 本来就开着，已经在浏览器里打开。原来那个窗口别关。"
+            text = f"splitclip was open already: {url}\n"
+            text += "一剪 splitclip 本来就开着，已经在浏览器里打开了。原来那个窗口别关。"
         print(json.dumps({"url": url}) if args.json else text, flush=True)
 
     app.serve("" if pid else args.video, args.port, not args.no_browser, args.idle, announce, pid)
@@ -265,9 +294,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="what to open: a video file, a folder that `brief` made (opens the clip made last), "
         "or the NAME.cut.json of another clip in that folder",
     )  # fmt: skip
-    p.add_argument("--port", type=int, default=0, help="port to use (default: any free one)")
+    p.add_argument("--port", type=_port, default=0, help="port to use (default: any free one)")
     p.add_argument("--no-browser", action="store_true", help="print the link without opening it")
-    p.add_argument("--idle", type=float, default=0, metavar="MINUTES", help="stop when no page has been open this long")
+    p.add_argument(
+        "--idle", type=_minutes, default=0, metavar="MINUTES", help="stop when no page has been open this long"
+    )
 
     command("doctor", _doctor, "check ffmpeg, fonts, the speech model and optional tools")
 
@@ -289,6 +320,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--name", default="", help="file name for the clip, to make several from one video")
     p.add_argument("-o", "--out", type=Path, default=Path("out"), help="output folder (default: out)")
     platforms(p)
+
+    p = command("faces", _faces, "find the camera window or the person, and print CUT lines with the boxes")
+    p.add_argument("video", type=Path, help="video file")
+    p.add_argument("--from", dest="first", type=clock, default=0.0, metavar="SECONDS", help="start here")
+    p.add_argument("--to", dest="last", type=clock, metavar="SECONDS", help="stop here")
+    p.add_argument(
+        "--for", dest="format", type=str.lower, default="9:16", metavar="PLATFORM", choices=CHOICES,
+        help="shape of the clip, by platform or ratio (default: 9:16)",
+    )  # fmt: skip
 
     p = command("ingest", _ingest, "transcribe a video and write a starter spec")
     p.add_argument("source", help="video file, or a URL (needs yt-dlp)")

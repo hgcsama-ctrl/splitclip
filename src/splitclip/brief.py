@@ -20,7 +20,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from . import fonts, speech, srt
+from . import faces, fonts, speech, srt
 from .app import BOXES, EDITABLE, _first_words, build_spec
 from .audit import audit
 from .errors import SplitclipError
@@ -32,6 +32,7 @@ from .spec import FPS, Shot, Spec, check_sources, load_spec, parse_spec
 PAGE = 12_000  # bytes of transcript printed at once: about 4,000 tokens in English or Chinese
 BLOCK = 20.0  # seconds per line in the overview of a long video
 CALM = 120.0  # in a longer video, a picture of the whole says too little about the part somebody chooses
+LONG = 600.0  # looking for faces takes too long in a part of more seconds than this
 ROW = 6  # frames side by side in the picture that shows a finished clip
 LOOK = "look.jpg"
 CHECK = "check.jpg"
@@ -58,7 +59,8 @@ def _load(folder: Path) -> tuple[dict[str, Any], list[srt.Cue]]:
     try:
         spec = json.loads((folder / "spec.json").read_text(encoding="utf-8"))
         cues = [c for c in srt.parse((folder / "transcript.srt").read_text(encoding="utf-8")) if c.lines]
-    except (OSError, ValueError) as e:
+        folder / spec["src"]
+    except (OSError, ValueError, KeyError, TypeError) as e:
         raise SplitclipError(f"{folder} has no transcript. Run `splitclip brief <video>` first.") from e
     return spec, cues
 
@@ -129,6 +131,7 @@ class Brief:
     more_from: float | None  # where to continue when there was no room for everything
     to: float | None
     pages: int  # how much there is from here on, in pages like this one
+    boxes: list[str] = field(default_factory=list)  # lines for the answer, as found by `faces`
 
     def __str__(self) -> str:
         folder = shlex.quote(str(self.folder))
@@ -146,7 +149,29 @@ class Brief:
         else:
             head.append(f"picture: {self.picture}")
             tail.append(ANSWER_HELP.format(folder=folder))
+            if self.boxes:
+                tail += ["Boxes found in this part. Change them only if the picture disagrees:", *self.boxes]
         return "\n".join([*head, "", *(self.lines or ["(no speech here)"]), "", *tail])
+
+
+def end_of(info: MediaInfo, first: float, last: float | None) -> float:
+    """Where a part ends, after a check that the video has it."""
+    end = info.duration if last is None else last
+    if not 0 <= first < min(end, info.duration):
+        raise SplitclipError(f"--from {first:g} --to {end:g} is not a part of this {info.duration:.0f} second video.")
+    return end
+
+
+def _boxes(video: Path, info: MediaInfo, first: float, last: float) -> list[str]:
+    """What `faces` found in a part, if that is more than the whole picture. Without it the agent has to look."""
+    if last - first > LONG or not faces.ready():
+        return []
+    with contextlib.suppress(SplitclipError):
+        looks = faces.looks(video, info, [(first, last)])
+        if len(looks) == 1:  # good for every CUT in this part
+            return [faces.boxes(looks[0])] if looks[0]["layout"] != "fit" else []
+        return [faces.line(look) for look in looks]
+    return []
 
 
 def brief(
@@ -187,9 +212,7 @@ def brief(
     spec, cues = _load(folder)
     video = folder / spec["src"]
     info = probe(video)
-    end = info.duration if last is None else last
-    if not 0 <= first < min(end, info.duration):
-        raise SplitclipError(f"--from {first:g} --to {end:g} is not a part of this {info.duration:.0f} second video.")
+    end = end_of(info, first, last)
     rows, overview = _lines(cues, first, end), False
     if last is None and sum(len(text.encode()) + 1 for _, text in rows) > page:
         rows, overview = _overview(cues, first, end), True
@@ -208,7 +231,10 @@ def brief(
         shown.append(text)
         used += len(text.encode()) + 1
     pages = -(-sum(len(text.encode()) + 1 for _, text in rows) // page)
-    return Brief(folder, look, info.width, info.height, round(info.duration, 1), overview, shown, more, last, pages)
+    boxes = _boxes(video, info, first, min(end, info.duration)) if look else []
+    return Brief(
+        folder, look, info.width, info.height, round(info.duration, 1), overview, shown, more, last, pages, boxes
+    )  # fmt: skip
 
 
 _NUM = r"((?:\d+:){0,2}\d+(?:\.\d+)?)"

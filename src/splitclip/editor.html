@@ -470,6 +470,8 @@ function steady(f){
   if(a.isConnected||i<0)return
   const n=list()[i];n?.focus({preventScroll:true});if(n?.tagName==='TEXTAREA')n.setSelectionRange(from,to)
 }
+// A double click on Delete must not also press the button that comes up under the mouse.
+$('ask').addEventListener('click',e=>{if(e.detail>1)e.stopPropagation()},true)
 /* A question with two answers: true, false, or null when it is closed. */
 function ask(text,yes=t('yes'),no=t('no')){
   $('asktext').textContent=text;$('askyes').textContent=yes;$('askno').textContent=no

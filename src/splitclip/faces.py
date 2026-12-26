@@ -30,6 +30,7 @@ LEAST = 12.0  # seconds to look at, even for a shorter choice
 AROUND = 3  # pictures before and after a part, at least: its first frame may be the last one of another window
 SHORT = 1.0  # seconds: no look is shorter
 FACE = 0.6  # how sure the model has to be
+SMALL = 0.015  # of the picture: a smaller frame with a face is a portrait in a game
 
 Box = tuple[float, float, float, float]  # x, y, width, height
 Rect = tuple[int, int, int, int]  # left, top, right, bottom
@@ -173,7 +174,7 @@ def _window(up: Any, level: Any, face: Any, others: list[Any]) -> Rect | None:
     area = (x1 - x0) * (y1 - y0) / (SIDE * height)
     mean = np.nansum(sides, axis=0) / np.maximum((~free).sum(axis=0), 1)
     good = (np.where(free, 1, sides).min(axis=0) > 0.55) & (mean > 0.7) & (area < 0.85) & ~free.all(axis=0)
-    good &= (x1 - x0 > 1.9 * w) & (y1 - y0 > 1.6 * h)
+    good &= (x1 - x0 > 1.9 * w) & (y1 - y0 > 1.6 * h) & (x1 - x0 < 4 * (y1 - y0))  # a strip is a bar of the game
     if not good.any():
         return None
     i = int(np.argmax(np.where(good, np.where(free, 0.75, sides).mean(axis=0) - 0.3 * area, -9)))
@@ -321,12 +322,40 @@ def _windows(faces: list[Any], pictures: Any, up: Any, level: Any, parts: list[s
             _weigh(w, faces, pictures)
         # In one large room there are doors and shelves enough to make a big frame, but not a clear one.
         size = _area(w.rect, height)
-        if w.on.sum() > 1 and w.faces > 0.4 and size < 0.85 and w.sharp > 0.74 + 0.2 * size and not double:
+        # And lines in a game that somebody walks past are not there for long, nor at the border with a face each time.
+        likely = w.weight > min(0.1, 0.5 * w.on.mean())
+        clear = w.sharp > 0.74 + 0.2 * size
+        if w.on.sum() > 1 and w.faces > 0.4 and SMALL < size < 0.85 and clear and likely and not double:
             kept.append(w)
     return kept
 
 
-def _streamer(windows: list[Window], parts: list[slice], elsewhere: Callable[[], tuple[Any, Any]]) -> list[Window]:
+def _moved(main: Window, others: list[Window], pictures: Any) -> list[Window]:
+    """Where the camera went when somebody else's picture took its old place: the colours of the room went along."""
+    import numpy as np
+
+    def colours(window: Window, t: int) -> Any:
+        x0, y0, x1, y1 = window.rect
+        inside = pictures[t, y0 + 2 : y1 - 2 : 2, x0 + 2 : x1 - 2 : 2] // 43  # six steps of each colour
+        return np.bincount((inside @ np.array([36, 6, 1])).ravel(), minlength=216) / inside[..., 0].size
+
+    for w in others:
+        alone, both = np.flatnonzero(main.on & ~w.on), np.flatnonzero(main.on & w.on)
+        if min(len(alone), len(both)) < 4:
+            continue
+        room = np.mean([colours(main, t) for t in alone[:60]], axis=0)
+        here, there = (np.mean([np.minimum(room, colours(k, t)).sum() for t in both[:60]]) for k in (main, w))
+        if here < 0.6 and there > 0.7:
+            for t in np.flatnonzero(main.on):
+                main.on[t] = np.minimum(room, colours(main, t)).sum() > (here + there) / 2
+            main.seen = np.where(main.on, main.seen, 0)
+            return [w]
+    return []
+
+
+def _streamer(
+    windows: list[Window], parts: list[slice], pictures: Any, elsewhere: Callable[[], tuple[Any, Any]]
+) -> list[Window]:
     """The windows that can be one and the same camera, which is never in two places at once.
 
     A streamer who watches another streamer: then one of two cameras is also there in the rest of the video, and
@@ -335,7 +364,9 @@ def _streamer(windows: list[Window], parts: list[slice], elsewhere: Callable[[],
     if not windows:
         return []
     main, *others = windows
-    rivals = [w for w in others if w.weight > 0.7 * main.weight and (w.on & main.on).sum() > 0.5 * main.on.sum()]
+    moved = _moved(main, others, pictures)
+    near = 0.7 * main.weight * main.sharp  # a portrait in a corner of the game has a face too, but no clear window
+    rivals = [w for w in others if w.weight * w.sharp > near and (w.on & main.on).sum() > 0.5 * main.on.sum()]
     if rivals:
         lines = elsewhere()
         often = [(float((_seen(*lines, w.rect) > 0.6).mean()), -i) for i, w in enumerate((main, *rivals))]
@@ -344,8 +375,10 @@ def _streamer(windows: list[Window], parts: list[slice], elsewhere: Callable[[],
             return []
         main = (main, *rivals)[-i]
         others = [w for w in windows if w is not main]
-    same = [main]
+    same = [main, *(moved if main is windows[0] else [])]
     for w in others:
+        if any(w is k for k in same):
+            continue
         wide = [(r[2] - r[0]) / (r[3] - r[1]) for r in (w.rect, main.rect)]
         corner = sum(a == b for a, b in zip(w.rect, main.rect, strict=True)) > 1
         apart = all((w.on & k.on & (abs(k.seen - w.seen) < 0.25)).sum() < 0.3 * w.on.sum() for k in same)
@@ -363,7 +396,7 @@ def _cut_out(faces: list[Any], pictures: Any) -> Rect | None:
     import numpy as np
 
     height = pictures.shape[1]
-    rows = [f for found in faces for f in found if f[4] < height / 4]
+    rows = [f for found in faces for f in found if height / 16 < f[4] < height / 4]
     best: Any = None
     for f in rows[:: 1 + len(rows) // 200]:
         near = [r for r in rows if abs(r[1] - f[1]) < f[3] and abs(r[2] - f[2]) < f[4] and 0.6 < r[4] / f[4] < 1.7]
@@ -552,9 +585,10 @@ def looks(
         times = [info.duration * (i + 0.5) / 10 for i in range(10)]
         return _edges(np.concatenate([_pictures(video, info, t, t + 1 / FPS, 1)[:1] for t in times]))
 
-    windows = _windows(faces, pictures, up, level, spans)
+    windows, torn = _windows(faces, pictures, up, level, spans), False
     if windows:
-        windows = _streamer(windows, spans, elsewhere)
+        windows = _streamer(windows, spans, pictures, elsewhere)
+        torn = not windows  # between two people: then the larger face is no better guess
         label = _labels(windows, pictures)
     elif rect := _cut_out(faces, pictures):
         label = np.zeros(len(pictures), int)
@@ -610,7 +644,7 @@ def looks(
                 continue
             look = known.get(n)
             at = [span.start + math.ceil((t - begin) / picture - 0.01) for t in (first, last)]
-            if n < 0 and (person := _person(faces[at[0] : max(at[1], at[0] + 1)], height, whole)):
+            if n < 0 and not torn and (person := _person(faces[at[0] : max(at[1], at[0] + 1)], height, whole)):
                 look = {"layout": "crop", "pic_crop": box(person)}
             out.append({"start": first, "end": last, **(look or {"layout": "fit"})})
     return out

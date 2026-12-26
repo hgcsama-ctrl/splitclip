@@ -35,7 +35,7 @@ def find(picture):
     return np.array(rows).reshape(-1, 5)
 
 
-def play(monkeypatch, windows, stranger=False, person=None, columns=()):
+def play(monkeypatch, windows, stranger=False, person=None, columns=(), rooms=()):
     """Pretend that a video shows a changing game and, from one second to another, a camera in some place."""
     np = pytest.importorskip("numpy")
     y, x = np.mgrid[:360, :640]
@@ -48,7 +48,7 @@ def play(monkeypatch, windows, stranger=False, person=None, columns=()):
             picture[:] = 90
         for i, (start, end, (x0, y0, x1, y1)) in enumerate(windows):
             if start * 30 <= n < end * 30:
-                picture[y0:y1, x0:x1] = 225
+                picture[y0:y1, x0:x1] = rooms[i] if rooms else 225
                 w, h = (x1 - x0) // 6, (y1 - y0) // 3
                 left, top = int((x0 + x1 - w) / 2 + sway * w), y0 + h // 2
                 picture[top : top + h, left : left + w] = STRANGER if i % 2 else STREAMER
@@ -139,6 +139,23 @@ def test_two_cameras_at_once_are_not_guessed(monkeypatch):
     play(monkeypatch, [(0, 60, (0, 0, 146, 115)), (0, 60, (494, 244, 640, 360))])
     [look] = faces.looks(Path("v"), STREAM, [(0, 15)], find=find)
     assert look["layout"] == "fit"
+
+
+def test_the_camera_moves_and_another_one_takes_its_place(monkeypatch):
+    corner, below = (0, 0, 146, 115), (0, 130, 146, 245)
+    # The second one holds a stranger in another room.
+    play(monkeypatch, [(0, 8.0, corner), (8.0, 40, corner), (8.0, 40, below)], rooms=[225, (40, 60, 200), 225])
+    seen = faces.looks(Path("v"), STREAM, [(0, 20)], find=find)
+    assert [(look["end"], look["cam_crop"][1] > 380) for look in seen] == [(8.0, False), (20, True)]
+
+
+def test_a_portrait_in_the_game_is_no_camera(monkeypatch):
+    play(monkeypatch, [(0, 60, (0, 0, 640, 40))])  # a bar
+    assert [look["layout"] for look in faces.looks(Path("v"), STREAM, [(0, 15)], find=find)] == ["fit"]
+    play(monkeypatch, [(0, 60, (560, 250, 610, 290))])  # a small picture
+    assert [look["layout"] for look in faces.looks(Path("v"), STREAM, [(0, 15)], find=find)] == ["fit"]
+    play(monkeypatch, [(3, 4.6, (250, 100, 420, 230))])  # a frame that the game shows for a moment
+    assert [look["layout"] for look in faces.looks(Path("v"), STREAM, [(0, 40)], find=find)] == ["fit"]
 
 
 def test_a_picture_that_fits_is_not_even_opened():

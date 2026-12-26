@@ -1037,7 +1037,7 @@ const ownLook=s=>Object.fromEntries(OWN.filter(k=>s?.[k]).map(k=>[k,s[k]]))
 function looks(){const all=[];for(const s of P.segments)if(!s.look&&OWN.some(k=>s[k])){const k=JSON.stringify(OWN.map(k=>s[k]));if(!all.includes(k))all.push(k);s.look=1000+all.indexOf(k)}} // an agent made them
 function setLook(key,v){const look=lookOf();if(!look){P[key]=v;return touch(key)}for(const s of P.segments)if(s.look===look)s[key]=v;touch('segments')}
 function setBox(key,v){keep();setLook(key,v)}
-function setLayout(v){if(!lookOf())for(const s of P.segments)if(s.look)s.layout??=P.layout;setLook('layout',v)} // the others keep theirs
+function setLayout(v){if(!lookOf()&&mixedLooks()){for(const s of P.segments)if(s.look)s.layout??=P.layout;touch('segments')}setLook('layout',v)} // the others keep theirs
 const mixedLooks=()=>P.segments.some((s,i)=>lookOf(i)!==lookOf(0))
 /* The part of the video that is shown in one piece, as shown() in render.py. */
 const piece=(ratio,layout,i)=>{if(layout!=='crop'||wideShape(ratio))return [0,0,P.width,P.height];const [x,y,w,h]=boxOf('pic_crop',i);return [x,y,w-w%2,h-h%2]}

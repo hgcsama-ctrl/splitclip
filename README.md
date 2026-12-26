@@ -4,7 +4,7 @@
 
 English | [简体中文](https://github.com/hgcsama-ctrl/splitclip/blob/main/README.zh-CN.md)
 
-**[⬇ Download for Windows](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)** (about 560 MB, unzip and double-click) · [Mac and Linux](#mac-and-linux) · [Use it with a coding agent](#use-it-with-a-coding-agent)
+**[⬇ Download for Windows](https://github.com/hgcsama-ctrl/splitclip/releases/latest/download/splitclip-windows.zip)** (about 560 MB, unzip and double-click) · [Mac and Linux](#mac-and-linux) · [Use it with a coding agent](#use-it-with-a-coding-agent) · [☕ Support](#support)
 
 <img src="https://raw.githubusercontent.com/hgcsama-ctrl/splitclip/main/docs/assets/before-after.gif" width="820" alt="On the left the wide original with boxes around the camera and the screen, on the right the finished vertical clip with Chinese and English subtitles">
 

@@ -27,6 +27,14 @@ jobs:
       - run: twine check --strict dist/*
       - run: sudo apt-get update && sudo apt-get install -y fonts-noto-cjk
       - run: bash tests/smoke.sh dist/*.whl
+      # The release does the same before it uploads to PyPI.
+      - name: Run the tests from the source package
+        run: |
+          mkdir /tmp/sdist
+          tar -xzf dist/*.tar.gz -C /tmp/sdist --strip-components=1
+          cd /tmp/sdist
+          pip install -e ".[dev]"
+          pytest -n auto
 
   test:
     strategy:

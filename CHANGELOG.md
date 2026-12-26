@@ -2,6 +2,10 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
+## 0.7.1 - 2026-12-26
+
+The same as 0.7.0, which never reached PyPI: one of its tests needs a file that was missing in the source package. The file is there now, and the source package is tested with every change instead of at the release.
+
 ## 0.7.0 - 2026-12-26
 
 **The streamer is framed for you**

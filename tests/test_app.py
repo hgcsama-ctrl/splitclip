@@ -943,6 +943,13 @@ def test_the_look_of_the_last_clip_is_offered(client):
     finished("same", segments=parts, scr_crop=[5, 6, 7, 8], single=True)
     boxes = {"cam_crop": [1, 2, 3, 4], "scr_crop": [5, 6, 7, 8]}
     assert last() == look | {"layout": "split", "single": True, "formats": ["9:16"]} | boxes
+    # The second clip of a video counts, also when the next moment is chosen there already.
+    os.utime(root / "old" / "spec.json", (1, 1))
+    (root / "old" / "spec-2.json").write_text("{}")
+    os.utime(root / "old" / "spec-2.json", (time.time() + 99,) * 2)
+    old = json.loads((root / "old" / "project.json").read_text(encoding="utf-8"))
+    (root / "old" / "project.json").write_text(json.dumps(old | {"outputs": [], "clips": [{}, {}]}))
+    assert last()["layout"] == "crop"
 
 
 def test_the_chinese_name_is_the_same_everywhere():

@@ -1700,7 +1700,7 @@ let last=null
 const knows=()=>!!aiming||fits('crop')
 function drawSame(){
   const is=(a,b)=>JSON.stringify(a)===JSON.stringify(b),tall=!knows()&&last?.formats.some(r=>!wideShape(r)),boxes=tall?BOX[last.layout].filter(k=>last[k]):[],two=translated()
-  const news=last&&!P.outputs?.length&&(!is([...last.formats].sort(),[...P.formats].sort())||tall&&last.layout!==layoutOf()||boxes.some(k=>!is(last[k],boxOf(k)))||P.cues.length&&last.size!==(P.size||'normal')||two&&(last.swap!==!!P.swap||last.single!==!!P.single))
+  const news=last&&!P.clips?.length&&(!is([...last.formats].sort(),[...P.formats].sort())||tall&&last.layout!==layoutOf()||boxes.some(k=>!is(last[k],boxOf(k)))||P.cues.length&&last.size!==(P.size||'normal')||two&&(last.swap!==!!P.swap||last.single!==!!P.single))
   $('same').hidden=!news;if(!news)return
   $('same').firstElementChild.textContent=t('samelook')([...last.formats.map(shapeName),tall&&t(last.layout),t('letters')(t('size_'+last.size)),two&&t(last.single?'look3':last.swap?'look1':'look2'),boxes.length&&t('sameboxes')].filter(Boolean).join(' · '))
 }

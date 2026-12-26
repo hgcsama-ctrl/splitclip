@@ -452,11 +452,11 @@ class Studio:
     def last_look(self, pid: str) -> dict[str, Any]:
         """The look of the clip that was finished last in another project, or nothing. The sample does not count."""
         here = self.load(pid)
-        done = [(f.stat().st_mtime, f) for f in self.root.glob("*/spec.json")]  # written when a clip is finished
+        done = [(f.stat().st_mtime, f) for f in self.root.glob("*/spec*.json")]  # written when a clip is finished
         for _, file in sorted(done, reverse=True):
             with contextlib.suppress(ValueError, LookupError, TypeError, AttributeError, OSError, SplitclipError):
                 project = json.loads(file.with_name("project.json").read_text(encoding="utf-8"))
-                if file.parent.name != pid and project["outputs"] and project["name"] != DEMO:
+                if file.parent.name != pid and project.get("clips", project["outputs"]) and project["name"] != DEMO:
                     look, same = _look(project), all(project[k] == here[k] for k in ("width", "height"))
                     return {k: v for k, v in look.items() if same or not k.endswith("_crop")}
         return {}

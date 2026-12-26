@@ -1,3 +1,3 @@
 """Turn long videos into short clips with bilingual subtitles, on your own computer."""
 
-__version__ = "0.7.0"
+__version__ = "0.7.1"

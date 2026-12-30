@@ -16,7 +16,9 @@ import pytest
 
 from splitclip import __version__, media, speech, srt
 from splitclip.app import (
+    ASIDE,
     DEMO,
+    EDITABLE,
     HOME_ENV,
     KEY_HEADER,
     MIRROR,
@@ -36,7 +38,7 @@ from splitclip.demo import CAM_BOX
 from splitclip.errors import Conflict, SplitclipError
 from splitclip.media import ffmpeg, probe
 from splitclip.skill import install_skill, skill_text
-from splitclip.spec import parse_spec
+from splitclip.spec import FASTEST, TITLE_SECONDS, parse_spec
 
 PROJECT = {
     "id": "p",
@@ -125,6 +127,37 @@ def test_words_that_start_at_the_cut_are_in_the_first_picture():
     assert build_spec(late)["shots"][0]["subs"][0]["start"] == 0.5
 
 
+def test_a_part_that_runs_faster():
+    parts = [{"start": 8, "end": 10.5}, {"start": 10.5, "end": 38.5, "speed": 14}, {"start": 38.5, "end": 42}]
+    project = PROJECT | {"segments": parts}
+    data = build_spec(project)
+    spec = parse_spec(data)
+    assert [shot.get("speed") for shot in data["shots"]] == [None, 14, None]
+    assert [shot.duration for shot in spec.shots] == [2.5, 2, 3.5]
+    # "again" is only said in the fast part. "hello" ends at the cut, and does not go on behind it.
+    assert [[s.text for s in shot.subs] for shot in spec.shots] == [["hello"], [], ["outside"]]
+    assert build_spec(project | {"cover_from": 24.5})["cover_at"] == 3.5
+    assert build_spec(project | {"cover_from": 40.5})["cover_at"] == 6.5
+    assert "max_duration" not in build_spec(PROJECT | {"segments": [{"start": 0, "end": 900, "speed": 30}]})
+    assert build_spec(PROJECT | {"segments": [parts[0] | {"speed": 1}]}) == build_spec(
+        PROJECT | {"segments": parts[:1]}
+    )
+
+
+def test_big_words_music_and_hidden_boxes_are_left_out_by_default():
+    plain = build_spec(PROJECT)
+    assert not {"title", "music", "hide"} & set(plain)
+    assert build_spec(PROJECT | {"bigwords": " ", "music": None, "hide": []}) == plain
+    more = {
+        "bigwords": "大字\n两行 ",
+        "music": {"file": "music-0.mp3", "name": "Song", "seconds": 9},
+        "hide": [[0, 0, 99, 99]],
+    }
+    spec = parse_spec(build_spec(PROJECT | more), Path("/p"))
+    assert (spec.title, spec.music.src, spec.music.level) == ("大字\n两行", Path("/p/music-0.mp3"), "soft")
+    assert all(shot.hide == ((0, 0, 99, 99),) for shot in spec.shots)
+
+
 def test_the_page_says_everything_in_both_languages():
     page = files("splitclip").joinpath("editor.html").read_text(encoding="utf-8")
     table = page[page.index("const T={") : page.index("const PLATFORM")]
@@ -132,6 +165,16 @@ def test_the_page_says_everything_in_both_languages():
     keys = [set(re.findall(r"[{,\n](\w+):", part)) for part in ("{" + en.split("en:{")[1], "{" + zh)]
     assert keys[0] == keys[1] and len(keys[0]) > 100
     assert set(re.findall(r'data-t="(\w+)"', page)) | set(re.findall(r"\bt\('(\w+)'\)", page)) <= keys[0]
+
+
+def test_the_page_saves_what_the_program_knows():
+    page = files("splitclip").joinpath("editor.html").read_text(encoding="utf-8")
+    [fields] = re.findall(r"^const FIELDS=(\[.+?\])", page, re.M)
+    fields = set(json.loads(fields.replace("'", '"')))
+    assert {"bigwords", "music", "hide"} <= fields - set(ASIDE) and fields <= set(EDITABLE)
+    [speeds] = re.findall(r"^const SPEEDS=(\[.+?\])", page, re.M)
+    [seconds] = re.findall(r"^const BIGFOR=(\d+)", page, re.M)
+    assert max(json.loads(speeds)) == FASTEST and int(seconds) == TITLE_SECONDS
 
 
 def test_a_missing_speech_model_is_noticed(monkeypatch, tmp_path):
@@ -334,11 +377,12 @@ def studio(tmp_path, monkeypatch):
 
     monkeypatch.setattr("splitclip.app.render", write)
     monkeypatch.setattr("splitclip.app.render_clean", lambda *a: [write(*a).video])
-    monkeypatch.setattr("splitclip.app.audit", lambda _: SimpleNamespace(problems=["subtitle file has no cues"]))
+    monkeypatch.setattr("splitclip.app.audit", lambda *_, **__: SimpleNamespace(problems=["subtitle file has no cues"]))
     studio = Studio(tmp_path)
     (tmp_path / "talk").mkdir()
-    more = {"id": "talk", "duration": 200.0, "has_audio": True, "formats": ["9:16"], "outputs": []}
-    studio.save(PROJECT | more | {"segments": [{"start": 10.0, "end": 40.0}]})
+    video = {"width": 1920, "height": 1080, "duration": 200.0, "has_audio": True}
+    more = {"id": "talk", "formats": ["9:16"], "outputs": [], "segments": [{"start": 10.0, "end": 40.0}]}
+    studio.save(PROJECT | video | more)
     return studio
 
 
@@ -439,7 +483,7 @@ def test_a_project_from_before_there_were_several_clips(studio):
 
 
 def test_each_clip_keeps_the_cover_that_was_chosen_for_it(studio, monkeypatch):
-    monkeypatch.setattr("splitclip.app.grab_frame", lambda *_: None)
+    monkeypatch.setattr("splitclip.app.save_cover", lambda *_: None)
     first, second = ({"segments": [{"start": s, "end": s + 30}], "idea": n} for n, s in enumerate((10.0, 25.0)))
 
     def cover_of(name):
@@ -484,6 +528,75 @@ def test_how_much_two_choices_share():
     assert share([(0, 10)], [(10, 20)]) == 0
     assert share([(0, 10)], [(2, 4)]) == 0.2  # one inside the other
     assert share([(0, 10), (20, 30)], [(5, 25)]) == 0.5
+    talk = [{"start": 0, "end": 10}, {"start": 70, "end": 80}]
+    wait = {"start": 10, "end": 70, "speed": 20}  # it takes 3 seconds of the clip, so this is still the same one
+    assert _shared(talk, [talk[0], wait, talk[1]]) == _shared([talk[0], wait, talk[1]], talk) == pytest.approx(20 / 23)
+    assert _shared([wait], [wait]) == 1
+
+
+@pytest.fixture
+def song(tmp_path):
+    ffmpeg("-f", "lavfi", "-i", "sine=f=330:d=2", tmp_path / "song.wav")
+    return (tmp_path / "song.wav").read_bytes()
+
+
+@pytest.mark.ffmpeg
+def test_a_clip_with_everything(client, demo_dir, song):
+    pid = json.loads(client("/api/upload?name=talk.mp4", (demo_dir / "demo-source.mp4").read_bytes(), "PUT")[1])["id"]
+    music = json.loads(client(f"/api/music?project={pid}&name=My%20Song.WAV", song, "PUT")[1])
+    assert music == music | {"name": "My Song.WAV", "seconds": 2.0, "start": 0, "level": "soft"}
+    assert client(f"/media/{pid}/music/{music['file']}?key={client.server.token}")[1] == song
+    assert json.loads(client(f"/api/music?project={pid}&name=a.wav", song, "PUT")[1])["file"] == music["file"]
+    parts = [{"start": 0.5, "end": 2.0}, {"start": 2.0, "end": 8.0, "speed": 3}, {"start": 8.0, "end": 9.0}]
+    edits = {"segments": parts, "bigwords": "大字", "music": music, "hide": [[485, 130, 600, 400]], "by": "a"}
+    saved = client.json(f"/api/project/{pid}/save", edits)
+    assert saved["revs"]["music"] == saved["revs"]["bigwords"] == saved["revs"]["hide"] == 1
+    client.json(f"/api/project/{pid}/export", {"base": saved["revs"]})
+    [made] = client.finish(pid)
+    assert made["duration"] == 4.5 and made["problems"] == []
+    project, folder = client.json(f"/api/project/{pid}"), client.server.studio.folder(pid)
+    assert project["fresh"] and project["clips"][0]["parts"] == parts
+    client.json(f"/api/project/{pid}/cover", {"at": 3.0})
+    assert client.json(f"/api/project/{pid}")["clips"][0]["cover_from"] == 6.5  # 1.5 s into the part that runs faster
+    (folder / "source.mp4").rename(folder / "away.mp4")  # another cover needs only the finished clip
+    client.json(f"/api/project/{pid}/cover", {"at": 4.3})  # the big words have left the screen by then
+    (folder / "away.mp4").rename(folder / "source.mp4")
+    client.json(f"/api/project/{pid}/clean", {})
+    assert client.finish(pid) == [f"{pid}-9x16.clean.mp4"]
+    report = client.json("/api/report", {"project": pid})["text"]
+    assert "with 1 faster parts, 1 hidden boxes, big words, music" in report and "Song" not in report
+    for change in ({"bigwords": "别的"}, {"music": None}, {"music": music | {"level": "normal"}}, {"hide": []}):
+        assert not client.json(f"/api/project/{pid}/save", change)["fresh"]
+        back = {k: edits[k] for k in change}
+        assert client.json(f"/api/project/{pid}/save", back)["fresh"]
+    client.json(f"/api/project/{pid}/save", {"music": None})  # the file stays for a while, so this can be undone
+    assert client.json(f"/api/project/{pid}/save", {"music": music})["fresh"] and (folder / music["file"]).is_file()
+
+
+@pytest.mark.ffmpeg
+def test_music_stays_inside_its_project(client, talk, song, tmp_path):
+    folder = client.server.studio.folder("talk")
+    (folder / "music-000000000000.mp3").write_bytes(b"old")
+    (folder / "music-111111111111.mp3").write_bytes(b"replaced a minute ago")
+    (folder / "music-222222222222.mp3").write_bytes(b"of the clip that was finished before this one")
+    (folder / "new-music1").mkdir()  # an upload that the computer did not survive
+    for name in ("music-000000000000.mp3", "music-222222222222.mp3", "new-music1"):
+        os.utime(folder / name, (1, 1))
+    client.json(f"{talk}/save", {"ideas": [{"title": "a", "look": {"music": {"file": "music-222222222222.mp3"}}}]})
+    put = "/api/music?project=talk&name=..%2F..%2Fa.b%2Fsong.w%2Fav"
+    kept = json.loads(client(put, song, "PUT")[1])["file"]
+    assert {f.name for f in folder.glob("*music*")} == {"music-111111111111.mp3", "music-222222222222.mp3", kept}
+    (folder / kept).write_bytes(song[:99])  # the disk was full the first time
+    client(put, song, "PUT")
+    assert (folder / kept).read_bytes() == song
+    assert client.fails("/api/music?project=talk&name=a.mp3", b"no music at all", "PUT") == 400
+    assert client.fails("/api/music?project=nobody&name=a.mp3", song, "PUT") == 400
+    assert not list(folder.glob("new-music*"))
+    for name in ("project.json", "..%2Ftalk%2Fproject.json", "music-1.mp3"):
+        assert client.fails(f"/media/talk/music/{name}") in (400, 404)
+        assert client.fails(f"{talk}/save", {"music": {"file": name, "name": "a"}}) == 400
+    assert client.fails(f"{talk}/save", {"music": {"file": "/etc/passwd", "name": "a"}}) == 400
+    assert client.fails(f"/media/talk/music/{kept}", **{KEY_HEADER: ""}) == 403
 
 
 @pytest.mark.ffmpeg
@@ -543,6 +656,7 @@ def test_a_report_keeps_names_and_links_out(client, tmp_path):
         ("Error opening /Volumes/My Disk/Anna's secret.mov", "Error opening [file].mov"),
         (f"Can't open {home / 'secret' / 'project.json'}", f"Can't open {Path('[projects]', '…', 'project.json')}"),
         ("Subtitle is too long to read on screen, split it up: 'my secret'...", None),
+        ("- spec: `title` does not fit in 3 rows, make it shorter: 'my secret'...", None),
         ("This text needs the FriBidi library to be drawn correctly: 'secret'. Install it", None),
         ("No font here can draw 'secret'. Set a font", None),
     ):
@@ -923,7 +1037,7 @@ def test_the_editor_does_not_stop_while_it_works_or_right_after(tmp_path):
     server.server_close()
 
 
-def test_the_look_of_the_last_clip_is_offered(client):
+def test_the_look_of_the_last_clip_is_offered(client, song):
     root = client.server.studio.root
     ages = iter(range(100))
 
@@ -965,6 +1079,21 @@ def test_the_look_of_the_last_clip_is_offered(client):
     finished("same", segments=parts, scr_crop=[5, 6, 7, 8], single=True)
     boxes = {"cam_crop": [1, 2, 3, 4], "scr_crop": [5, 6, 7, 8]}
     assert last() == look | {"layout": "split", "single": True, "formats": ["9:16"]} | boxes
+    # Hidden boxes only fit a video of the same size. Music is copied from the project that has it.
+    hide, name = [[0, 0, 300, 200]], "music-0123456789ab.wav"
+    music = {"file": name, "name": "Song.wav", "seconds": 2.0, "start": 1, "level": "normal"}
+    ages = iter([-2, -3])
+    finished("extra", hide=hide, music=music, bigwords="not this")
+    assert last()["hide"] == hide and "music" not in last() and "bigwords" not in last()  # its file is gone
+    (root / "extra" / name).write_bytes(song)
+    assert last()["music"] == music | {"from": "extra"}
+    copied = client.json("/api/project/new/music", {"from": "extra"})
+    assert copied == music | {"file": copied["file"]} and (root / "new" / copied["file"]).read_bytes() == song
+    assert client.fails("/api/project/new/music", {"from": "old"}) == 400
+    finished("small", hide=hide, width=1280, height=720)
+    assert "hide" not in last()
+    for pid in ("extra", "small"):
+        shutil.rmtree(root / pid)
     # The second clip of a video counts, also when the next moment is chosen there already.
     os.utime(root / "old" / "spec.json", (1, 1))
     (root / "old" / "spec-2.json").write_text("{}")

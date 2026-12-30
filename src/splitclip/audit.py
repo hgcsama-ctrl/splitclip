@@ -19,11 +19,13 @@ FREEZE_SECONDS = 4.0
 LOUDNESS = (-20.0, -10.0)
 # A blink of made-up video that goes through what rendering and checking need from ffmpeg.
 TRIAL = (
-    "color=s=64x64:r=30:d=0.2,tpad=stop_duration=0.1,trim=start=0.1,setpts=PTS-STARTPTS,format=gbrp10le,lut3d,"
+    "color=s=64x64:r=30:d=0.2,tpad=stop_duration=0.1,trim=start=0.1,setpts=PTS-STARTPTS,select='gt(n+1,selected_n*2)',"
+    "format=gbrp10le,lut3d,"
     "setparams=color_trc=bt709,split[a][b];[b]crop=32:32,scale=48:48,hue=s=0,eq=contrast=1.2[c];"
     "[a][c]overlay,blackdetect,freezedetect,format=yuv420p[v];"
-    "sine=d=0.2,apad=pad_dur=0.1,atrim=0:0.2,asetpts=PTS-STARTPTS,afade=d=0.02,loudnorm,silencedetect,ebur128,"
-    "aresample=48000[s]"
+    "sine=d=0.2,apad=pad_dur=0.1,atrim=0:0.2,asetpts=PTS-STARTPTS,afade=d=0.02,loudnorm,silencedetect,"
+    "ebur128=framelog=quiet,"
+    "aloop=1:9600,volume=2dB,aresample=48000,asplit[c][d];[c][d]amix=normalize=0,alimiter=level=0[s]"
 )
 
 
@@ -52,6 +54,14 @@ def _spans(log: str, name: str, duration: float) -> list[tuple[float, float]]:
     return list(zip(starts, ends, strict=False))
 
 
+def _unwanted(start: float, end: float, wanted: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """What is left of a silence without the parts that are silent on purpose."""
+    left = [(start, end)]
+    for a, b in wanted:
+        left = [(x, y) for c, d in left for x, y in ((c, min(d, a)), (max(c, b), d)) if y - x >= SILENCE_SECONDS]
+    return left
+
+
 def check_subtitles(cues: list[srt.Cue], duration: float) -> list[str]:
     problems = []
     if not cues:
@@ -67,8 +77,11 @@ def check_subtitles(cues: list[srt.Cue], duration: float) -> list[str]:
     return problems
 
 
-def audit(video: Path, subtitles: Path | None = None) -> AuditReport:
-    """Check picture, sound and subtitles. `subtitles` defaults to the .srt next to the video."""
+def audit(video: Path, subtitles: Path | None = None, silent: list[tuple[float, float]] | None = None) -> AuditReport:
+    """Check picture, sound and subtitles. `subtitles` defaults to the .srt next to the video.
+
+    `silent` are the parts without sound on purpose.
+    """
     info = probe(video)
     report = AuditReport(str(video), round(info.duration, 2), None)
     if not any(abs(info.width / info.height - w / h) < 0.01 for w, h in SIZES.values()):
@@ -78,13 +91,17 @@ def audit(video: Path, subtitles: Path | None = None) -> AuditReport:
 
     log = _scan(video, info)
     for name, label in (("black", "black picture"), ("freeze", "frozen picture"), ("silence", "silence")):
-        for start, end in _spans(log, name, info.duration):
+        spans = _spans(log, name, info.duration)
+        if name == "silence" and silent:
+            spans = [part for span in spans for part in _unwanted(*span, silent)]
+        for start, end in spans:
             report.problems.append(f"{label} from {max(0.0, start):.1f}s to {end:.1f}s")
     if not info.has_audio:
         report.problems.append("no audio track")
     elif found := re.findall(r"I:\s+(-?[\d.]+) LUFS", log):
         report.loudness = float(found[-1])
-        if not LOUDNESS[0] <= report.loudness <= LOUDNESS[1]:
+        heard = info.duration - sum(end - start for start, end in silent or ())
+        if heard > 0.1 and not LOUDNESS[0] <= report.loudness <= LOUDNESS[1]:
             low, high = LOUDNESS
             report.problems.append(f"loudness is {report.loudness:.1f} LUFS, expected {low:.0f} to {high:.0f}")
 

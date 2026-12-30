@@ -21,13 +21,13 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from . import faces, fonts, speech, srt
-from .app import BOXES, EDITABLE, _first_words, build_spec
+from .app import BOXES, EDITABLE, _first_words, _speed, build_spec
 from .audit import audit
 from .errors import SplitclipError
 from .ingest import ORIGIN, file_name, ingest, is_url, name_of, origin, safe_id
 from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, read_from, upright
 from .render import Canvas, RenderResult, render
-from .spec import FPS, Shot, Spec, check_sources, load_spec, parse_spec
+from .spec import FPS, TITLE_SECONDS, Shot, Spec, check_sources, load_spec, parse_spec
 
 PAGE = 12_000  # bytes of transcript printed at once: about 4,000 tokens in English or Chinese
 BLOCK = 20.0  # seconds per line in the overview of a long video
@@ -47,6 +47,11 @@ CAM x,y,w,h            a camera box in the picture: tall clips stack CAM above S
 SCREEN x,y,w,h         Source pixels, read off the ruler; tight, near 1.2:1, wider loses its sides
 BOX x,y,w,h            or only this part, such as one person; square or taller fills a tall clip
 CUT 40-44 FIT          a piece with the whole picture, or with its own CAM, SCREEN or BOX
+CUT 44-92 x12          waiting: 12 times as fast, silent, marked ×12. Make it last 2 to 4 seconds
+TITLE big words        over the first 4 seconds and on the cover; repeat the line for a second row
+HIDE x,y,w,h           nobody can read what is in this box; repeat for more. Lines in a chat get longer, so there
+                       make it 1.5 times as wide and as high as those in the picture
+MUSIC song.mp3         soft under the voice, from a file of the user; `MUSIC song.mp3 normal` is louder
 7|translation          line 7 of the transcript; the translation is the big line
 8*|translation         gold line (8! is red); once or twice
 9||text                corrects a misheard line; 9|translation|text does both
@@ -241,6 +246,9 @@ _NUM = r"((?:\d+:){0,2}\d+(?:\.\d+)?)"
 _CUT = re.compile(rf"CUT\s+{_NUM}\s*[-–—~]\s*{_NUM}\s*(.*)", re.I)
 _BOX = re.compile(r"(CAM|SCREEN|BOX)\s+(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*", re.I)
 _BOX_KEYS = {"CAM": "cam_crop", "SCREEN": "scr_crop", "BOX": "pic_crop"}
+_SPEED = re.compile(r"(?:^|\s+)[x×](\d+(?:\.\d+)?)(?=\s|$)", re.I)
+_HIDE = re.compile(r"HIDE\s+(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*", re.I)
+_MUSIC = re.compile(r"MUSIC\s+(.+?)(?:\s+(soft|normal))?\s*", re.I)
 _COVER = re.compile(rf"COVER\s+{_NUM}\s*", re.I)
 _LINE = re.compile(r"(\d+)\s*([*!]?)\s*[|｜](.*)")
 _HAN, _KANA = re.compile(r"[\u3400-\u9fff]"), re.compile(r"[\u3040-\u30ff]")
@@ -290,15 +298,26 @@ def read_answer(text: str, spec: dict[str, Any], cues: list[srt.Cue]) -> dict[st
     rows = _rows(cues)
     project: dict[str, Any] = {"id": spec["id"], "video": spec["src"], "cues": rows, "segments": [], "size": "large"}
     project |= {"layout": "fit", "single": False, "answered": []}
+    title: list[str] = []
     problems: list[str] = []
     for n, raw in enumerate(text.lstrip("\ufeff").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith(("#", "```")):
             continue
-        if (m := _CUT.fullmatch(line)) and (look := _picture(m[3])) is not None:
-            project["segments"].append({"start": clock(m[1]), "end": clock(m[2]), **look})
+        m = _CUT.fullmatch(line)
+        fast = _SPEED.search(m[3]) if m else None
+        if m and (look := _picture(_SPEED.sub("", m[3], count=1).strip())) is not None:
+            speed = {"speed": int(x) if (x := float(fast[1])).is_integer() else x} if fast else {}
+            project["segments"].append({"start": clock(m[1]), "end": clock(m[2]), **speed, **look})
         elif look := _picture(line):
             project |= look
+        elif m := re.fullmatch(r"TITLE\s+(.+)", line, re.I):
+            title.append(m[1])
+        elif m := _HIDE.fullmatch(line):
+            project.setdefault("hide", []).append([int(n) for n in m.groups()])
+        elif m := _MUSIC.fullmatch(line):
+            song = Path(m[1].strip("'\"")).expanduser().resolve()
+            project["music"] = {"file": str(song), "name": song.name, "level": (m[2] or "soft").lower()}
         elif m := _COVER.fullmatch(line):
             project["cover_at"] = clock(m[1])
         elif m := re.fullmatch(r"SIZE\s+(normal|large|huge)", line, re.I):
@@ -334,6 +353,7 @@ def read_answer(text: str, spec: dict[str, Any], cues: list[srt.Cue]) -> dict[st
         problems.append("use BOX, or CAM and SCREEN. For both in one clip, write them on the CUT lines they belong to")
     if problems:
         raise SplitclipError("Cannot use this answer:\n" + "\n".join(f"  - {p}" for p in problems))
+    project |= {"bigwords": "\n".join(title)} if title else {}
     both = project.get("swap") and not project["single"]  # TOP translation
     project["corrected"] = not both and _same_language(rows)
     if project["corrected"]:
@@ -383,19 +403,19 @@ class CutResult:
 
 
 def box_changes(shot: Shot, info: MediaInfo) -> list[float]:
-    """Seconds after the start of a shot where its camera box suddenly holds another picture.
+    """Seconds of the source after the start of a shot where its camera box suddenly holds another picture.
 
     Streams and edited videos often enlarge the camera or cut away from it, and the box stays where it was. Then the
     picture is unlike the one 0.2 s before, much of it is lighter or darker, and hardly any part stays as it was. A cut
     within the same room and a person who moves stay below these limits. In a dark room it finds nothing.
     """
-    w, h, lag = 32, 24, FPS // 5
+    w, h, lag, length = 32, 24, FPS // 5, shot.duration * shot.pace
     left, top, width, height = shot.cam_crop or shot.pic_crop or (0, 0, info.width, info.height)
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         look = f"{','.join(upright(info, Path(tmp)))},crop={width}:{height}:{left}:{top}"
         ffmpeg(
             *read_from(shot.src, shot.start), "-filter_complex",
-            f"[0:v:{info.stream}]{on_screen(0, shot.duration)},{look},scale={w}:{h}:flags=area,format=gray[v]",
+            f"[0:v:{info.stream}]{on_screen(0, length)},{look},scale={w}:{h}:flags=area,format=gray[v]",
             "-map", "[v]", "-f", "rawvideo", "box.raw", cwd=Path(tmp),
         )  # fmt: skip
         data = (Path(tmp) / "box.raw").read_bytes()
@@ -412,12 +432,14 @@ def box_changes(shot: Shot, info: MediaInfo) -> list[float]:
 
 
 def moments(spec: Spec, extra: list[float]) -> list[float]:
-    """When to look at a finished clip: each gold or red line, each part without one, and never 8 seconds apart."""
+    """When to look at a finished clip: the title, each gold or red line, each part without one, at least every 8 s."""
     times, at = extra[:], 0.0
     for shot in spec.shots:
         loud = [(s.start + min(s.end, shot.duration)) / 2 for s in shot.subs if s.emphasis != "normal"]
         times += [at + t for t in loud or [shot.duration / 2]]
         at += shot.duration
+    if spec.title:
+        times.append(min(spec.title_until, at) / 2)
     while True:
         edges = [0.0, *sorted(times), at]
         a, b = max(zip(edges, edges[1:], strict=False), key=lambda gap: gap[1] - gap[0])
@@ -432,7 +454,7 @@ def _in_video(spec: Spec, at: float) -> float:
         if at < shot.duration:
             break
         at -= shot.duration
-    return shot.start + at
+    return shot.start + at * shot.pace
 
 
 def check_sheet(spec: Spec, times: list[float], videos: list[Path], out: Path) -> None:
@@ -473,8 +495,9 @@ def _some(things: list[Any]) -> str:
 def _slips(project: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Signs that the cut or the line numbers slipped, as problems and notes. Every other check passes them."""
     inside, outside = [], []
+    heard = [s for s in project["segments"] if _speed(s) == 1]
     for n, cue in enumerate(project["cues"], 1):
-        shown = max(min(cue["end"], s["end"]) - max(cue["start"], s["start"]) for s in project["segments"])
+        shown = max((min(cue["end"], s["end"]) - max(cue["start"], s["start"]) for s in heard), default=-1)
         kept = shown >= min(0.3, (cue["end"] - cue["start"]) / 2)
         if n in project["answered"] and not kept:
             outside.append(n)
@@ -485,6 +508,8 @@ def _slips(project: dict[str, Any]) -> tuple[list[str], list[str]]:
         cues = [project["cues"][n - 1] for n in outside]
         where = f"line {_some(outside)} at {cues[0]['start']:.1f}-{cues[-1]['end']:.1f}"
         problems.append(f"your answer has words for {where}, outside the cut. Extend CUT or fix the numbers")
+        if len(heard) < len(project["segments"]):
+            problems[-1] += ". Parts that run faster have no words"
     if inside and any(c["translation"] for c in project["cues"]):
         notes.append(f"no translation for lines {_some(inside)}")
     if project["corrected"]:
@@ -510,7 +535,7 @@ def _look_for_changes(spec: Spec, infos: dict[Path, MediaInfo], wide: bool) -> t
     for shot in spec.shots:
         if (shot.pic_crop or shot.cam_crop) and not wide:  # a wide clip shows the whole picture
             for change in box_changes(shot, infos[shot.src]):
-                after.append(at + min(change + 0.3, shot.duration - 0.05))
+                after.append(at + min(change / shot.pace + 0.3, shot.duration - 0.05))
                 (box if shot.pic_crop else cam).append(f"{shot.start + change:.2f}")
         at += shot.duration
     fix = "If the face is gone after that, start a new CUT there with its own boxes"
@@ -575,7 +600,7 @@ def cut(
         shaped = parse_spec(_fill_screens(data, spec, infos, Canvas.of(ratio)), folder.resolve())
         done = render(shaped, out_dir, log, ratio, f"{stem}-{ratio.replace(':', 'x')}")
         outputs.append(done)
-        problems += [f"{done.video.name}: {p}" for p in audit(done.video).problems]
+        problems += [f"{done.video.name}: {p}" for p in audit(done.video, silent=spec.silent()).problems]
     (folder / f"{prefix}{SHAPES}").write_text(" ".join(ratios), encoding="utf-8")
     check = out_dir / f"{stem}.{CHECK}"
     changes, moved, notes = _look_for_changes(spec, infos, all(Canvas.of(r).wide for r in ratios))
@@ -617,9 +642,14 @@ def _read_back(spec: Spec, project: dict[str, Any], video: Path) -> tuple[dict[s
     if not shots:
         raise SplitclipError("This clip is made from another video, so the editor cannot open it")
     looks = [{"layout": s.layout} | {box: list(getattr(s, box)) for box in BOXES[s.layout]} for s in shots]
-    parts = [{"start": s.start, "end": s.end} for s in shots]
+    parts = [{"start": s.start, "end": s.end} | ({"speed": s.speed} if s.speed != 1 else {}) for s in shots]
     project = {"swap": True, "single": False} | project | looks[0] | {"size": spec.subtitle_size}
     project["segments"] = [part if look == looks[0] else part | look for part, look in zip(parts, looks, strict=True)]
+    # A box that hides something in one part hides it in all of them: rather too much than too little.
+    hide = [list(box) for box in dict.fromkeys(box for s in shots for box in s.hide)]
+    project |= {"bigwords": spec.title, "hide": hide, "music": None}
+    if song := spec.music:
+        project["music"] = {"file": str(song.src), "name": song.src.name, "level": song.level, "start": song.start}
     project.pop("cover_at", None)
     if spec.cover_at != _first_words(spec):  # somebody chose it
         project["cover_at"] = spec.cover_at
@@ -630,7 +660,7 @@ def _read_back(spec: Spec, project: dict[str, Any], video: Path) -> tuple[dict[s
     pairs, new, unused = [], {}, []
     for shot, shown in zip(shots, build_spec(project | {"cues": marked})["shots"], strict=True):
         lines = {(s["start"], s["end"]): rows[int(s["text"])] for s in shown["subs"]}
-        for sub in shot.subs:
+        for sub in shot.subs if shot.speed == 1 else ():
             if (row := lines.pop((sub.start, sub.end), None)) is None:
                 times = {"start": round(shot.start + sub.start, 3), "end": round(shot.start + sub.end, 3)}
                 row = new.setdefault(tuple(times.values()), times | {"text": "", "translation": ""})
@@ -670,6 +700,7 @@ def _read_back(spec: Spec, project: dict[str, Any], video: Path) -> tuple[dict[s
         "still screens 定住的屏幕": any(shot.scr_still_at is not None for shot in spec.shots),
         "parts of another video 别的视频里的片段": len(shots) < len(spec.shots),
         "some changes to the subtitles 部分字幕改动": any(map(_differ, shots, have)),
+        "how long the big words stay 开头大字的时长": bool(spec.title) and spec.title_until != TITLE_SECONDS,
     }
     return project, [what for what, is_lost in lost.items() if is_lost]
 
@@ -701,6 +732,9 @@ def for_editor(folder: Path, clip: Path | None) -> tuple[Path, dict[str, Any], l
                 same = spec == (replace(made, cover_at=_first_words(made)) if made.cover_at is None else made)
         if not same:
             project, lost = _read_back(spec, project, video)
+        if (song := project.get("music")) and not Path(song["file"]).is_file():
+            project["music"] = None
+            lost.append("the music 背景音乐")
         project["picked"] = True
         if shapes.is_file():
             project["formats"] = shapes.read_text(encoding="utf-8").split()

@@ -7,6 +7,7 @@ time, so moving a cut never shifts the text; `build_spec` converts them when ren
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import http.client
 import json
 import mimetypes
@@ -39,15 +40,15 @@ from .audit import audit, doctor
 from .errors import Cancelled, Conflict, SplitclipError
 from .formats import PLATFORMS, SIZES, resolve
 from .ingest import download, name_of, safe_id
-from .media import APP_ENV, cancel_with, check_cancelled, ffmpeg, grab_frame, probe, upright
-from .render import render, render_clean
+from .media import APP_ENV, MediaInfo, cancel_with, check_cancelled, ffmpeg, probe, sound_length, upright
+from .render import render, render_clean, save_cover
 from .spec import DEFAULT_MAX_DURATION, TEXT_SIZES, Spec, load_spec, parse_spec
 
 HOME_ENV = "SPLITCLIP_HOME"
 KEY_HEADER = "X-Splitclip-Key"
-MEDIA = r"mp4|m4v|mov|mkv|webm|flv|avi|wmv|mpe?g|m2?ts|mts|3gp|vob|mp3|m4a|wav|srt|ass|vtt"
+MEDIA = r"mp4|m4v|mov|mkv|webm|flv|avi|wmv|mpe?g|m2?ts|mts|3gp|vob|mp3|m4a|wav|flac|ogg|opus|aac|wma|srt|ass|vtt"
 PRIVATE = (  # what can be in an error message: see Studio.scrub
-    (r"(split it up: |drawn correctly: |can draw ).*", r"\1[words]"),
+    (r"(split it up: |make it shorter: |drawn correctly: |can draw ).*", r"\1[words]"),
     (r"(Video not found: |No video stream in |the length of |No project called ).*", r"\1[video]"),
     (r"(找不到视频：|已经损坏：).*", r"\1[video]"),
     (r"「[^」\n]*」|“[^”\n]*”", "[words]"),  # the page puts these around subtitles
@@ -63,11 +64,13 @@ PRIVATE = (  # what can be in an error message: see Studio.scrub
 EDITABLE = (
     "cues", "segments", "layout", "cam_crop", "scr_crop", "pic_crop", "formats", "swap", "single", "size",
     "picked", "numbered", "language", "heard", "title", "title_for", "ideas", "idea",
-    "boxed", "chosen", "declined",
+    "boxed", "chosen", "declined", "bigwords", "music", "hide",
 )  # fmt: skip
 ASIDE = ("numbered", "language", "ideas", "boxed", "chosen", "declined")  # no reason to refuse to make a video
 BOXES = {"split": ("cam_crop", "scr_crop"), "crop": ("pic_crop",), "fit": ()}  # what each layout needs
 MAX_JSON = 20_000_000
+MAX_MUSIC = 500_000_000
+MUSIC_FILE = re.compile(r"music-[0-9a-f]{12}\.[a-z0-9]{1,8}")
 DEMO = "Sample / 示例"
 CHUNK = 1 << 20
 MARGIN = 5.0  # seconds to listen to on each side of a chosen part, so that its ends can still be moved
@@ -79,9 +82,18 @@ def home() -> Path:
     return Path(os.environ.get(HOME_ENV) or Path.home() / "splitclip")
 
 
+def _speed(part: dict[str, Any]) -> float:
+    return float(part.get("speed") or 1)
+
+
+def _lasts(part: dict[str, Any]) -> float:
+    """Seconds of a part in the finished clip."""
+    return (part["end"] - part["start"]) / _speed(part)
+
+
 def _meet(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
     """Whether a part goes on where the one before it stops: then only the boxes change there."""
-    return bool(a and b) and a["end"] == b["start"]
+    return bool(a and b) and a["end"] == b["start"] and _speed(a) == _speed(b) == 1
 
 
 def _said(cue: dict[str, Any]) -> bool:
@@ -96,7 +108,9 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
     for before, segment, then in zip([None, *segments], segments, [*segments[1:], None], strict=False):
         start, end = float(segment["start"]), float(segment["end"])
         subs: list[dict[str, Any]] = []
-        cues = sorted((c for c in project["cues"] if _said(c)), key=lambda c: c["start"])
+        # Where the video runs faster nobody can be heard, so there are no words either.
+        cues = [] if _speed(segment) != 1 else [c for c in project["cues"] if _said(c)]
+        cues.sort(key=lambda c: c["start"])
         for cue, after in zip_longest(cues, cues[1:]):
             # Where two lines overlap, the later one takes over, so none of them disappears.
             until = after["start"] if after and after["start"] > cue["start"] else cue["end"]
@@ -124,17 +138,25 @@ def build_spec(project: dict[str, Any]) -> dict[str, Any]:
                 sub["emphasis"] = cue["emphasis"]
             subs.append(sub)
         shot: dict[str, Any] = {"start": start, "end": end, "subs": subs}
+        if _speed(segment) != 1:
+            shot["speed"] = segment["speed"]
         look = segment.get("layout") or layout  # a part of the clip may have a layout and boxes of its own
         if look != layout:
             shot["layout"] = look
         shot |= {box: segment.get(box) or project.get(box) for box in BOXES[look]}
         shots.append(shot)
         if chosen is not None and start <= chosen < end:  # the picture somebody chose is still in the clip
-            cover, chosen = round(total + chosen - start, 3), None
-        total += end - start
+            cover, chosen = round(total + (chosen - start) / _speed(segment), 3), None
+        total += _lasts(segment)
     spec: dict[str, Any] = {"id": project["id"], "src": project["video"], "layout": layout, "shots": shots}
     if project.get("size"):
         spec["subtitle_size"] = project["size"]
+    if words := str(project.get("bigwords") or "").strip():
+        spec["title"] = words
+    if project.get("hide"):
+        spec["hide"] = project["hide"]
+    if music := project.get("music"):
+        spec["music"] = {"src": music["file"], "start": music.get("start") or 0, "level": music.get("level") or "soft"}
     if cover is not None and cover < total:  # the clip may be shorter by now
         # A shot is cut to whole frames, so the last picture comes a little before the sum of the lengths.
         spec["cover_at"] = round(max(0.0, min(cover, total - 0.1 - 0.04 * len(shots))), 3)
@@ -180,9 +202,13 @@ def _fresh(project: dict[str, Any]) -> bool:
 
 
 def _shared(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> float:
-    """How much of the longer one of two choices from a video is in the other one too, as in editor.html."""
-    lengths = [sum(s["end"] - s["start"] for s in parts) for parts in (a, b)]
-    both = sum(max(0.0, min(s["end"], o["end"]) - max(s["start"], o["start"])) for s in a for o in b)
+    """How much of the longer one of two choices from a video is in the other one too, as in editor.html.
+
+    It counts seconds of the finished clip: a minute of waiting that runs 20 times faster is only 3 of them.
+    """
+    lengths = [sum(map(_lasts, parts)) for parts in (a, b)]
+    pairs = [(max(0.0, min(s["end"], o["end"]) - max(s["start"], o["start"])), s, o) for s in a for o in b]
+    both = sum(overlap / max(_speed(s), _speed(o)) for overlap, s, o in pairs)
     return both / max(0.001, max(lengths))
 
 
@@ -227,6 +253,13 @@ def _replace(new: Path, old: Path) -> None:
             time.sleep(wait)
 
 
+def _sweep(folder: Path, names: str) -> None:
+    """Remove unfinished work from a computer that was switched off, but not what another splitclip is doing now."""
+    for old in folder.glob(names):
+        if time.time() - old.stat().st_mtime > 6 * 3600:
+            shutil.rmtree(old, ignore_errors=True)
+
+
 def _first_words(spec: Spec) -> float | None:
     """A moment with the first subtitle on screen: a better cover than some frame in the middle."""
     at = 0.0
@@ -237,23 +270,40 @@ def _first_words(spec: Spec) -> float | None:
     return None
 
 
+def _keep_song(folder: Path, song: Path, name: str) -> dict[str, Any]:
+    """Copy music into a project. Its new name says what is in it, so a finished clip knows when it is another song."""
+    if not (length := sound_length(song)):
+        raise SplitclipError("There is no sound in that file")
+    mark = hashlib.sha256()
+    with song.open("rb") as file:
+        while block := file.read(CHUNK):
+            mark.update(block)
+    kind = re.sub(r"[^a-z0-9]", "", Path(name).suffix.lower())[:8] or "mp3"
+    kept = folder / f"music-{mark.hexdigest()[:12]}.{kind}"
+    if not kept.is_file() or kept.stat().st_size != song.stat().st_size:  # the disk may have been full the last time
+        shutil.copyfile(song, kept)
+    return {"file": kept.name, "name": name, "seconds": round(length, 2)}
+
+
 def _look(project: dict[str, Any]) -> dict[str, Any]:
     """How a clip looks, for “Same as last time”. A ValueError or its like means that the project is damaged."""
     time: Counter[str] = Counter()
     for s in project["segments"]:  # parts of a clip can look different: then it is the look that lasts longest
         layout = s.get("layout") or project["layout"]
         boxes = {box: s.get(box) or project.get(box) for box in BOXES[layout]}
-        time[json.dumps([layout, boxes])] += s["end"] - s["start"]
+        time[json.dumps([layout, boxes])] += _lasts(s)
     layout, boxes = json.loads(time.most_common(1)[0][0])
     size = project.get("size") or "normal"
     formats = list(dict.fromkeys(resolve(f) for f in project["formats"]))
     if not formats or size not in TEXT_SIZES:
         raise ValueError("not a finished clip")
-    for x, y, w, h in boxes.values():
+    hide = project.get("hide") or []
+    for x, y, w, h in [*boxes.values(), *hide]:
         if not (0 <= x < x + w <= project["width"] and 0 <= y < y + h <= project["height"]):
             raise ValueError("a box outside the picture")
     swap, single = bool(project.get("swap")), bool(project.get("single"))
-    return {"formats": formats, "layout": layout, "size": size, "swap": swap, "single": single, **boxes}
+    look = {"formats": formats, "layout": layout, "size": size, "swap": swap, "single": single, **boxes}
+    return look | {k: project[k] for k in ("hide", "music") if project.get(k)}
 
 
 def _default_boxes(width: int, height: int) -> dict[str, list[int]]:
@@ -326,6 +376,8 @@ class Studio:
         with self.lock:
             project = self.load(pid)
             changes = {k: v for k, v in changes.items() if k in allowed}
+            if (music := changes.get("music")) and not MUSIC_FILE.fullmatch(music["file"]):
+                raise SplitclipError("Bad file name")
             _check(project, base, by, changes)
             if (job := self.jobs.get(pid, {})).get("rows") and "cues" in changes and seen is not None:
                 count = int(seen.get(job["run"], 0 if job["state"] == "running" else len(job["rows"])))
@@ -389,6 +441,8 @@ class Studio:
         info = probe(video)
         if info.duration <= 0:
             raise SplitclipError(f"Could not read the length of {video.name}")
+        if music := extra.get("music"):  # from an agent, as a path
+            extra["music"] = music | _keep_song(folder, Path(music["file"]), music["name"])
         project = {
             "id": folder.name,
             "name": name,
@@ -467,8 +521,33 @@ class Studio:
                 project = json.loads(file.with_name("project.json").read_text(encoding="utf-8"))
                 if file.parent.name != pid and project.get("clips", project["outputs"]) and project["name"] != DEMO:
                     look, same = _look(project), all(project[k] == here[k] for k in ("width", "height"))
-                    return {k: v for k, v in look.items() if same or not k.endswith("_crop")}
+                    if "music" in look:
+                        if (file.parent / look["music"]["file"]).is_file():
+                            look["music"] = look["music"] | {"from": file.parent.name}
+                        else:
+                            del look["music"]
+                    return {k: v for k, v in look.items() if same or not k.endswith("_crop") and k != "hide"}
         return {}
+
+    def add_music(self, pid: str, song: Path, name: str) -> dict[str, Any]:
+        """Put music into a project's folder. The page saves the answer as `music`, so that undo works as always."""
+        folder = self.folder(pid)
+        kept = _keep_song(folder, song, name)
+        used = json.dumps(self.load(pid))  # another finished clip in it may have music of its own
+        for old in folder.glob("music-*"):  # no longer used, and hardly anybody still wants to undo that
+            if old.name != kept["file"] and old.name not in used and time.time() - old.stat().st_mtime > 6 * 3600:
+                with contextlib.suppress(OSError):
+                    old.unlink()
+        _sweep(folder, "new-music*")
+        return {"start": 0, "level": "soft"} | kept
+
+    def same_music(self, pid: str, other: str) -> dict[str, Any]:
+        """The music of another project, for “Same as last time”."""
+        if not (music := self.load(other).get("music")):
+            raise SplitclipError("That project has no music")
+        return self.add_music(pid, self.folder(other) / music["file"], music["name"]) | {
+            k: music[k] for k in ("start", "level") if k in music
+        }
 
     # Background jobs
 
@@ -659,9 +738,7 @@ class Studio:
         def work(log: Callable[[str], None]) -> list[dict[str, Any]]:
             # Finished files change places with the old ones all at once, so that a stopped job leaves no mixture.
             out, outputs = folder / "out", []
-            for old in folder.glob("out.new*"):  # from a computer that was switched off, not from another splitclip
-                if time.time() - old.stat().st_mtime > 6 * 3600:
-                    shutil.rmtree(old, ignore_errors=True)
+            _sweep(folder, "out.new*")
             new = Path(tempfile.mkdtemp(prefix="out.new", dir=folder))
             try:
                 make(log, new, outputs)
@@ -677,7 +754,7 @@ class Studio:
                 (folder / f"{_nth('spec', clip)}.json").write_text(text, encoding="utf-8")
             finally:
                 shutil.rmtree(new, ignore_errors=True)
-            parts = [{"start": s["start"], "end": s["end"]} for s in project["segments"]]
+            parts = [{k: s[k] for k in ("start", "end", "speed") if s.get(k) is not None} for s in project["segments"]]
             at = project.get("title_for")  # the title of another moment may still be around
             title = project.get("title") if at and _shared(parts, [{"start": at[0], "end": at[1]}]) else ""
             done = {"n": clip, "idea": project.get("idea"), "title": title, "parts": parts, "outputs": outputs}
@@ -693,7 +770,7 @@ class Studio:
                 name = f"{_nth(pid, clip)}-{ratio.replace(':', 'x')}"
                 done = render(spec, out, lambda m, p=prefix: log(p + m), ratio, name)
                 log(prefix + "checking the result")
-                problems = audit(done.video).problems
+                problems = audit(done.video, silent=spec.silent()).problems
                 if not any(shot.subs for shot in spec.shots):  # a clip without words is a choice
                     problems.remove("subtitle file has no cues")
                 if not project["has_audio"]:  # nor can a silent video be too quiet
@@ -748,6 +825,11 @@ class Studio:
                 f"{1 + sum(not _meet(*two) for two in pairwise(p['segments']))} parts, "
                 f"{p['layout']}, {' '.join(p['formats'])}"
             )
+            faster, hidden = sum(_speed(s) != 1 for s in p["segments"]), len(p.get("hide") or [])
+            more = [f"{faster} faster parts"] * bool(faster) + [f"{hidden} hidden boxes"] * bool(hidden)
+            more += [what for what, key in (("big words", "bigwords"), ("music", "music")) if p.get(key)]
+            if more:
+                lines.append("with " + ", ".join(more))
         lines += ["On screen: " + self.scrub(text) for text in seen]
         at, trouble = self.trouble
         if trouble:
@@ -782,15 +864,19 @@ class Studio:
         """Use another moment of the finished clip as its cover, in every shape."""
         folder, project = self.folder(pid) / "out", self.load(pid)
         at = max(0.0, min([at, *(made["duration"] - 0.1 for made in project["outputs"])]))
+        spec = load_spec(self.folder(pid) / f"{_nth('spec', project.get('clip', 1))}.json")
+        # From the project, because the video itself may be gone by now.
+        info = MediaInfo(*(project[k] for k in ("width", "height", "duration", "has_audio")))
+        infos = {shot.src: info for shot in spec.shots}
         for made in project["outputs"]:
-            grab_frame(folder / made["video"], at, folder / made["cover"])
+            save_cover(spec, made["ratio"], folder / made["video"], at, folder / made["cover"], infos)
         for shot in build_spec(project)["shots"]:  # keep the moment of the video: the next clip may be another one
-            if at < shot["end"] - shot["start"]:
-                mine = {"cover_from": round(shot["start"] + at, 3)}
+            if at < _lasts(shot):
+                mine = {"cover_from": round(shot["start"] + at * _speed(shot), 3)}
                 clips = [c | mine if c["n"] == project.get("clip") else c for c in project.get("clips", [])]
                 self.update(pid, {"clips": clips}, ("clips",))
                 break
-            at -= shot["end"] - shot["start"]
+            at -= _lasts(shot)
 
     def fetch(self, url: str) -> str:
         """Download a link in the background; the job result is the new project's id."""
@@ -952,6 +1038,10 @@ class Handler(BaseHTTPRequestHandler):
             if Path(parts[3]).name != parts[3] or parts[3].startswith("."):
                 raise SplitclipError("Bad file name")
             self._file(studio.folder(parts[1]) / "out" / parts[3], query.get("download", ""))
+        elif parts[0] == "media" and len(parts) == 4 and parts[2] == "music":
+            if not MUSIC_FILE.fullmatch(parts[3]):
+                raise SplitclipError("Bad file name")
+            self._file(studio.folder(parts[1]) / parts[3])
         else:
             self._fail(404, "Not found")
 
@@ -996,6 +1086,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(studio.transcribe(pid, str(data.get("language") or "auto"), parts, by, mirror, base))
             elif action == "faces":
                 return self._json({"job": studio.streamer(pid, data["parts"], str(data["ratio"]), str(data["about"]))})
+            elif action == "music":
+                return self._json(studio.same_music(pid, str(data["from"])))
             elif action == "preview":
                 studio.preview(pid)
             elif action == "export":
@@ -1024,25 +1116,37 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._fail(404, "Not found")
 
+    def _receive(self, target: Path) -> None:
+        left = int(self.headers.get("Content-Length") or 0)
+        with target.open("wb") as out:
+            while left:
+                chunk = self.rfile.read(min(CHUNK, left))
+                if not chunk:
+                    raise SplitclipError("The upload was interrupted")
+                out.write(chunk)
+                left -= len(chunk)
+
     def _put(self, path: str, query: dict[str, str]) -> None:
-        if path != "/api/upload":
+        if path not in ("/api/upload", "/api/music"):
             return self._fail(404, "Not found")
         name = Path(query.get("name", "video.mp4").replace("\\", "/")).name
-        left = int(self.headers.get("Content-Length") or 0)
+        size = int(self.headers.get("Content-Length") or 0)
         studio = self.server.studio
         studio.root.mkdir(parents=True, exist_ok=True)
-        if left > shutil.disk_usage(studio.root).free - (1 << 30):
+        if path == "/api/music" and size > MAX_MUSIC:
+            raise SplitclipError("That file is too large for music")
+        if size > shutil.disk_usage(studio.root).free - (1 << 30):
             raise SplitclipError("Not enough free disk space for this video")
+        if path == "/api/music":
+            pid = query["project"]
+            with tempfile.TemporaryDirectory(prefix="new-music", dir=studio.folder(pid)) as tmp:
+                self._receive(Path(tmp) / "song")
+                music = studio.add_music(pid, Path(tmp) / "song", name)
+            return self._json(music)
         folder = studio.new_folder(Path(name).stem)
         try:
             target = folder / f"source{re.sub(r'[^.A-Za-z0-9]', '', Path(name).suffix) or '.mp4'}"
-            with target.open("wb") as out:
-                while left:
-                    chunk = self.rfile.read(min(CHUNK, left))
-                    if not chunk:
-                        raise SplitclipError("The upload was interrupted")
-                    out.write(chunk)
-                    left -= len(chunk)
+            self._receive(target)
             self._json(studio.create(folder, target, name))
         except BaseException:
             shutil.rmtree(folder, ignore_errors=True)

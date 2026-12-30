@@ -12,7 +12,17 @@ from PIL import Image
 from splitclip import srt
 from splitclip.app import build_spec
 from splitclip.audit import checkup
-from splitclip.brief import _overview, box_changes, brief, check_boxes, for_editor, grow, moments, read_answer
+from splitclip.brief import (
+    _in_video,
+    _overview,
+    box_changes,
+    brief,
+    check_boxes,
+    for_editor,
+    grow,
+    moments,
+    read_answer,
+)
 from splitclip.cli import main
 from splitclip.demo import write_demo
 from splitclip.errors import SplitclipError
@@ -56,6 +66,23 @@ def test_a_part_can_have_its_own_picture():
             read_answer(wrong, SPEC, CUES)
 
 
+def test_an_answer_can_ask_for_more(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    answer = "TITLE 大字：\nTITLE 24/7 | x3\nCUT 0-2.5\nCUT 2.5-4.5 x4\nCUT 4.5-7 FIT ×1.5\nHIDE 1,2,30,40\n"
+    more = "hide 5, 6, 70, 80\nMUSIC my songs/a b.mp3 Normal"
+    project = read_answer(answer + more, SPEC, CUES)
+    assert project["segments"][1:] == [
+        {"start": 2.5, "end": 4.5, "speed": 4}, {"start": 4.5, "end": 7.0, "speed": 1.5, "layout": "fit"},
+    ]  # fmt: skip
+    spec = parse_spec(build_spec(project))
+    assert spec.title == "大字：\n24/7 | x3" and spec.shots[0].hide == ((1, 2, 30, 40), (5, 6, 70, 80))
+    assert spec.music.src == tmp_path.resolve() / "my songs" / "a b.mp3" and spec.music.level == "normal"
+    assert [len(shot.subs) for shot in spec.shots] == [2, 0, 0]
+    assert read_answer("CUT 1-2\nMUSIC 'x.mp3'", SPEC, CUES)["music"]["level"] == "soft"
+    with pytest.raises(SplitclipError, match="cannot read 'HIDE 1,2'"):
+        read_answer("CUT 1-2\nHIDE 1,2", SPEC, CUES)
+
+
 def test_size_and_languages():
     def first(answer):
         spec = build_spec(read_answer("CUT 1-4\n1|你好\n" + answer, SPEC, CUES))
@@ -92,6 +119,12 @@ def test_the_check_shows_every_part_and_every_gold_line():
     assert len(times) % 6 == 0 and max(b - a for a, b in zip([0, *times], [*times, 25], strict=True)) < 8
 
 
+def test_the_check_shows_the_big_words_and_the_right_second():
+    spec = parse_spec(build_spec(read_answer("TITLE a\nCUT 0-20\nCUT 20-60 x10\nCUT 60-70", SPEC, CUES)))
+    times = moments(spec, [])
+    assert 2.0 in times and 22.0 in times and [_in_video(spec, at) for at in (5, 22, 25)] == [5, 40, 61]
+
+
 def test_a_box_that_loses_its_picture_is_found(tmp_path):
     parts = ("testsrc=s=320x240:r=30:d=1", "testsrc=s=320x240:r=30:d=1", "smptebars=s=320x240:r=30:d=1")
     inputs = [x for part in parts for x in ("-f", "lavfi", "-i", part)]
@@ -99,6 +132,8 @@ def test_a_box_that_loses_its_picture_is_found(tmp_path):
     ffmpeg(*inputs, "-filter_complex", "concat=n=3", "-pix_fmt", "yuv420p", video)
     changes = box_changes(Shot("1", video, 0.0, 3.0, "crop", pic_crop=(0, 0, 160, 160)), probe(video))
     assert changes == [2.0]  # and nothing at 1.0, where the same picture starts again
+    fast = Shot("1", video, 0.0, 3.0, "crop", pic_crop=(0, 0, 160, 160), speed=3.0)
+    assert box_changes(fast, probe(video)) == [2.0]
 
 
 def test_a_box_in_a_recording_that_stores_only_changes(tmp_path):
@@ -234,6 +269,15 @@ def test_slipped_line_numbers_are_mentioned(tmp_path, capsys, monkeypatch):
     assert {p.name for p in (tmp_path / "50%d out").glob("*.mp4")} == {"one-9x16.mp4", "two-9x16.mp4"}
 
 
+def test_a_clip_that_only_runs_by_quickly(tmp_path, capsys):
+    folder = prepared(tmp_path, [*CUES, srt.Cue(7.0, 7.0, ("um",))])  # Whisper sometimes writes such lines
+    (tmp_path / "a.txt").write_text("CUT 1.5-8 x3\n1|你好", encoding="utf-8")
+    main(["cut", str(folder), str(tmp_path / "a.txt"), "-o", str(tmp_path / "out")])
+    said = capsys.readouterr().out
+    assert "Parts that run faster have no words" in said
+    assert "no translation" not in said and "loudness" not in said and "silence" not in said
+
+
 def test_system_errors_are_ordinary_errors(tmp_path, capsys):
     folder = prepared(tmp_path, CUES)
     (tmp_path / "file").write_text("")
@@ -358,6 +402,36 @@ def test_the_editor_opens_an_edited_clip_as_it_was_made(tmp_path, monkeypatch, c
     ]  # fmt: skip
     assert (spec.subtitle_size, spec.cover_at, project["formats"]) == ("huge", 3.0, ["1:1"])
     assert project["swap"] and project["cues"][0]["text"] == "Hello there."  # the words of the video are below
+
+
+def test_the_editor_takes_over_title_music_speed_and_hidden_boxes(tmp_path, monkeypatch, capsys):
+    folder = prepared(tmp_path, CUES)
+    ffmpeg("-f", "lavfi", "-i", "sine=d=2", tmp_path / "song.wav")
+    answer = f"TITLE 大字\nMUSIC {tmp_path / 'song.wav'}\nHIDE 0,0,99,99\nCUT 1-2.5\nCUT 2.5-4.5 x4\nCUT 4.5-7\n1|你好"
+    (tmp_path / "a.txt").write_text(answer, encoding="utf-8")
+    out = ["-o", str(tmp_path / "out"), "--name", "all"]
+    assert main(["cut", str(folder), str(tmp_path / "a.txt"), *out]) == 0, capsys.readouterr()
+    clip = folder / "all.cut.json"
+    data = json.loads(clip.read_text(encoding="utf-8"))
+    data["shots"][2]["hide"] = [[5, 5, 50, 50]]
+    data["shots"][1]["subs"] = [{"start": 0.1, "end": 0.4, "text": "wait"}]
+    (folder / "own.cut.json").write_text(json.dumps(data | {"title_until": 2}), encoding="utf-8")
+    for name, boxes, missing in (("all", 1, []), ("own", 2, ["big words stay", "changes to the subtitles"])):
+        project, spec, said = opened(tmp_path, monkeypatch, capsys, folder / f"{name}.cut.json")
+        assert (project["bigwords"], len(project["hide"]), project["segments"][1]["speed"]) == ("大字", boxes, 4)
+        kept = tmp_path / "home" / project["id"] / project["music"]["file"]
+        assert kept.read_bytes() == (tmp_path / "song.wav").read_bytes() and project["music"]["name"] == "song.wav"
+        assert [shot.speed for shot in spec.shots] == [1, 4, 1] and not spec.shots[1].subs
+        assert all(words in said for words in missing) and bool(said) == bool(missing)
+    (tmp_path / "song.wav").unlink()
+    for name in ("all", "own"):  # as it was made, and edited
+        project, _, said = opened(tmp_path, monkeypatch, capsys, folder / f"{name}.cut.json")
+        assert project["music"] is None and "the music" in said
+    projects = set((tmp_path / "home").iterdir())
+    (tmp_path / "song.wav").write_bytes(b"no sound")
+    clip.write_text(json.dumps(data | {"title": "x"}), encoding="utf-8")
+    assert main([str(clip), "--no-browser"]) == 2
+    assert set((tmp_path / "home").iterdir()) == projects
 
 
 def test_an_edited_clip_keeps_which_language_is_on_top(tmp_path):

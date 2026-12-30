@@ -183,7 +183,7 @@ def test_bigger_letters_still_fit_their_panel():
 
 def _rows(picture, colour=overlay.YELLOW):
     """Where a colour begins and ends in a picture, from top to bottom, beside two big letters in the middle."""
-    x = picture.width // 2 - 78
+    x = picture.width // 2 - (97 if picture.width == 1920 else 78)  # a wide picture has bigger ones
     near = [
         max(abs(a - b) for a, b in zip(picture.getpixel((x, y))[:3], colour, strict=True)) < 40
         for y in range(picture.height)

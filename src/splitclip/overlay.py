@@ -13,13 +13,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import fonts
 from .errors import SplitclipError
-from .spec import Sub
+from .spec import TITLE_ROWS, Sub
 from .srt import speaker_prefix
 
 COLOURS = {"normal": (255, 255, 255), "gold": (255, 224, 92), "red": (255, 92, 92)}
 TRANSLATION = (160, 170, 188)
 MARGIN = 45
 SMALLEST = 18
+INK, YELLOW = (20, 20, 20), (255, 221, 0)
 # A word stays whole in writing with spaces, from Latin to Korean, and so does a number with its unit, like 128块.
 # Any other character may start a new line.
 _LETTER = r"[!-~\u00a1-\u058f\u1e00-\u1fff\u2018-\u201d\uac00-\ud7a3]"
@@ -27,6 +28,8 @@ _TOKENS = re.compile(
     rf"{_LETTER}*[0-9][\u4e00-\u9fff]\s*|{_LETTER}+\s*|[零〇一二两三四五六七八九十百千万亿]{{2,}}|\s+|.", re.S
 )
 _NO_LINE_START = set("，。！？、；：”’）》」』…,.!?;:)")
+# Up to a mark, or a space in Chinese. A dot inside a number is not a mark.
+_PHRASES = re.compile(r".+?(?:[，。！？、；：…]+|[,.!?;:]+(?=\s|$)|(?<=[\u3400-\u9fff])(?=\s)|$)")
 _ACCENTED = re.compile(r".[\u0300-\u036f]*", re.S)
 
 
@@ -159,4 +162,79 @@ def tag(text: str, max_width: int) -> Image.Image:
     draw.rounded_rectangle((0, 0, width - 1, height - 1), 8, fill=(0, 0, 0, 185), outline=(255, 255, 255, 60))
     for i, line in enumerate(lines):
         draw.text((14, 7 + lead * (i + 0.5)), line, font=font, fill=(240, 244, 250), anchor="lm")
+    return img
+
+
+def _even(text: str, size: int, width: int, face: fonts.Face, most: int) -> list[str]:
+    """As few rows as possible, all about as long. Better three that end with a pause than two that cut a word."""
+    font = fonts.load(size, face)
+    if font.getlength(text) <= width:
+        return [text]
+    two = halves(text, size, width, face)
+    if len(two) == 2 and max(map(font.getlength, two)) <= width:
+        phrases = [words.strip() for words in _PHRASES.findall(text)]
+        pauses = {len("".join(phrases[:n]).replace(" ", "")) for n in range(len(phrases))}
+        if len(two[0].replace(" ", "")) in pauses or not 2 < len(phrases) <= most:
+            return two
+        return phrases if max(map(font.getlength, phrases)) <= width else two
+    rows = wrap(text, size, width, face)
+    for narrower in range(width - size // 2, width // 2, -size // 2):
+        closer = wrap(text, size, narrower, face)
+        if len(closer) > len(rows):
+            break
+        rows = closer
+    return rows
+
+
+def title(text: str, width: int, scale: float = 1.0) -> Image.Image | None:
+    """Big words for the start of a clip: a yellow block for each row. None if there is nothing but emoji."""
+    parts = [(words, face) for words, face in map(fonts.pick, text.split("\n")) if words]
+    if not parts:
+        return None
+    most = TITLE_ROWS + 1 - len(parts)
+    for size in range(round(64 * scale), round(40 * scale) - 1, -2):
+        pad = round(size * 0.4)
+        broken = [(_even(words, size, width - 2 * pad, face, most), fonts.load(size, face)) for words, face in parts]
+        rows = [(row, font) for part, font in broken for row in part]
+        widths = [round(font.getlength(row)) + 2 * pad for row, font in rows]
+        if len(rows) <= TITLE_ROWS and max(widths) <= width:  # a mark at the end of a row may stick out
+            break
+    else:
+        raise SplitclipError(f"`title` does not fit in {TITLE_ROWS} rows, make it shorter: {text[:40]!r}...")
+    height, gap = round(size * 1.42), round(size * 0.15)
+    img = Image.new("RGBA", (max(widths), (height + gap) * len(rows) - gap), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    for i, ((row, font), wide) in enumerate(zip(rows, widths, strict=True)):
+        x, y = (img.width - wide) / 2, i * (height + gap)
+        draw.rounded_rectangle((x, y, x + wide - 1, y + height - 1), round(size * 0.19), fill=YELLOW)
+        draw.text((img.width / 2, y + height / 2), row, font=font, fill=INK, anchor="mm")
+    return img
+
+
+def speed_mark(speed: float, scale: float = 1.0) -> Image.Image:
+    """Two triangles and how many times faster the picture runs."""
+    size, big = round(40 * scale), 4
+    text, face = fonts.pick(f"×{speed:.3g}")
+    font = fonts.load(size, face)
+    side, pad = round(size * 0.62), round(size * 0.4)
+    width, height = round(font.getlength(text)) + 2 * side + round(2.6 * pad), round(size * 1.5)
+    img = Image.new("RGBA", (width * big, height * big), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)  # in large first, so that slanted edges come out smooth
+    draw.rounded_rectangle((0, 0, width * big - 1, height * big - 1), 8 * big, fill=(0, 0, 0, 185))
+    for x in (pad, pad + side):
+        top, low = (height - side * 1.15) / 2, (height + side * 1.15) / 2
+        draw.polygon([(a * big, b * big) for a, b in ((x, top), (x + side, height / 2), (x, low))], fill=YELLOW)
+    img = img.resize((width, height), Image.Resampling.LANCZOS)
+    at = pad * 1.6 + 2 * side, height / 2
+    ImageDraw.Draw(img).text(at, text, font=font, fill=COLOURS["normal"], anchor="lm")
+    return img
+
+
+def stack(images: list[Image.Image]) -> Image.Image:
+    """Labels below each other."""
+    img = Image.new("RGBA", (max(i.width for i in images), sum(i.height + 8 for i in images) - 8), (0, 0, 0, 0))
+    y = 0
+    for image in images:
+        img.paste(image, (0, y))
+        y += image.height + 8
     return img

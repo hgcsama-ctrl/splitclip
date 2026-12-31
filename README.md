@@ -74,6 +74,8 @@ Choose a video, or press **Try the sample** to look around first. Your projects 
 - **Two languages, laid out properly.** Main line and translation, colour emphasis. Long lines shrink, then wrap.
 - **AI help without an API key.** Copy a prompt into any AI chat and paste the answer back. It suggests up to three moments at a time, each with a title, a reason and the translation, and you click one. It can correct misheard words too.
 - **Finds the streamer for you.** The face goes above and the screen below, for streams and tutorials. When the camera window moves or changes size, the boxes do too. If one is off, drag it. Or show the whole picture, or one part of it large, such as one person.
+- **Waiting runs by quickly.** Cut out a dull stretch, or let it play in about 3 seconds with one click.
+- **Extras, if you want them.** Big words over the start and on the cover, your own music under the voice, and boxes that hide a chat, a name or an address.
 - **One edit, every shape.** Export for several platforms at once.
 - **Many clips from one video.** Each one is kept. For your next video, "Same as last time" brings back your settings.
 - **Go on in another editor.** Export the clip without subtitles plus one `.srt` for each language, for CapCut, Jianying or Premiere.

@@ -2,9 +2,28 @@
 
 This project uses [semantic versioning](https://semver.org). Until 1.0, minor versions may change the spec.
 
-## Unreleased
+## 0.8.0 - 2026-12-31
+
+**More for your clip, if you want it**
+
+- **Waiting can run by quickly.** Where you leave something out between two parts, step 1 says how much. “Fast-forward instead” plays it without sound in about 3 seconds, marked `×6` or whatever it is, and − and + change the speed. If you took single lines out of a long wait, one click speeds up all of it.
+- **Big words at the start.** One line in step 3 stands over the first 4 seconds and on the cover. If an AI picked the moment, it suggests the words too, and a click takes them.
+- **Music under the voice.** Choose a file of your own, softer or louder, and press play to hear it. The voice stays on top.
+- **Cover something up.** Up to four boxes hide a chat, a name or an address. They stay where they are, so watch the finished video once.
+- Every clip from a video keeps its own words, music and boxes. “Same as last time” also brings back the music, and the boxes when both videos have the same size.
+- The prompt asks the AI to read on for a few lines before it fixes the end, so that a twist or a comeback is not cut off.
+- None of this is on by itself, and clips that you made before stay as they are.
+
+**Also new**
 
 - The page with the finished video says how to support the project: a star, or a coffee.
+
+**For agents and the command line**
+
+- A spec can have a `title` (big words over the start and on the cover), `music` under the voice and boxes to `hide`, such as a chat. A shot can have a `speed` from 1 to 30: it is silent and marked `×4`. All of it is optional, and a spec without these fields gives the same video as before. See the [spec reference](docs/spec.md).
+- Answers for `cut` can ask for the same: `TITLE`, `MUSIC` and `HIDE` lines, and `CUT 44-92 x12`.
+- The skill asks agents to read on before they fix the end, so that a twist or a comeback is not cut off.
+- In some clips the time stamps of the sound had a gap of up to 0.1 seconds, about 3 seconds before the end. It is gone.
 
 ## 0.7.1 - 2026-12-26
 

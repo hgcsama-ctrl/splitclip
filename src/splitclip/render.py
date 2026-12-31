@@ -6,6 +6,7 @@ import json
 import math
 import re
 import tempfile
+import wave
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,13 +17,22 @@ from . import fonts, overlay, srt
 from .errors import Cancelled, SplitclipError
 from .formats import SIZES
 from .media import MediaInfo, ffmpeg, grab_frame, on_screen, probe, read_from, require, run, sound_missing, upright
-from .spec import FPS, TEXT_SIZES, Box, Shot, Spec, SpecError, check_sources
+from .spec import FPS, TEXT_SIZES, Box, Music, Shot, Spec, SpecError, check_sources
 
 LOUDNORM = "loudnorm=I=-15:TP=-1.5:LRA=11"
 BT709 = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 # The same for every shot, so that they join by copying. Without B-frames (`-bf 0`) even a shot of one or two
 # frames starts at the right time.
 H264 = ("-c:v", "libx264", "-crf", "18", "-preset", "faster", "-bf", "0", "-pix_fmt", "yuv420p")
+MUSIC = {"soft": -27.0, "normal": -22.0}  # LUFS, where speech has -15
+ALONE = -18.0  # music in a clip without any other sound
+SONG = "song.wav"
+# At four times the rate it also sees the peaks between two samples. It hands everything on 5 ms late.
+LIMITER = (
+    "apad=pad_len=240,aresample=192000,alimiter=limit=0.8:level=0,aresample=48000,"
+    "atrim=start_sample=240,asetpts=PTS-STARTPTS"
+)
+SPACE = 24  # between the edge of the picture and what is written on it
 
 
 @dataclass(frozen=True)
@@ -50,9 +60,13 @@ class Canvas:
     def bar_height(self) -> int:
         return 180 if self.height >= 1900 else 150
 
+    @property
+    def zoom(self) -> float:
+        """A wide clip gets small on a phone held upright, so there everything written is bigger."""
+        return 1.25 if self.wide else 1
+
     def text_scale(self, size: str) -> float:
-        """How big the letters are. A wide clip gets small on a phone held upright, so there they are bigger."""
-        return TEXT_SIZES[size] * (1.25 if self.wide else 1)
+        return TEXT_SIZES[size] * self.zoom
 
     def split(self) -> tuple[Panel, Panel, Panel]:
         """Camera on top, subtitle bar, screen below."""
@@ -115,6 +129,94 @@ def shown(shot: Shot, info: MediaInfo, canvas: Canvas) -> Box:
     return 0, 0, info.width, info.height
 
 
+def _title(spec: Spec, canvas: Canvas) -> Image.Image | None:
+    return overlay.title(spec.title, canvas.width - 2 * overlay.MARGIN, canvas.zoom) if spec.title else None
+
+
+def _title_frames(spec: Spec) -> int:
+    return math.ceil(spec.title_until * FPS - 1e-6)
+
+
+def _arrange(
+    shot: Shot, info: MediaInfo, canvas: Canvas, scale: float, title: Image.Image | None, clean: bool = False
+) -> tuple[int, Image.Image | None, int, bool]:
+    """How far down the title goes, the labels of a shot and how far down they go, and whether both are in one place."""
+    marks = [overlay.speed_mark(shot.speed, canvas.zoom)] if shot.speed != 1 and not clean else []
+    if shot.context_tag:
+        marks.append(overlay.tag(shot.context_tag, canvas.width - 56))
+    label = overlay.stack(marks) if marks else None
+    split = shot.layout == "split" and not canvas.wide
+    top = canvas.split()[2].y if split else canvas.fit(*shown(shot, info, canvas)[2:], scale)[2]
+    y = label_y = top + SPACE
+    if not title:
+        return y, label, label_y, False
+    if not split and title.height + 2 * SPACE <= top:  # in the black above the picture
+        y = top - SPACE - title.height
+    elif not split and canvas.height > 1.5 * canvas.width:  # phone apps have buttons over the first rows
+        y = max(y, round(0.07 * canvas.height))
+    beside = not label or 28 + label.width + 12 <= (canvas.width - title.width) / 2
+    apart = not label or label_y >= y + title.height + 12 or label_y + label.height + 12 <= y
+    return y, label, label_y, not (beside or apart)
+
+
+def _signs(
+    shot: Shot, info: MediaInfo, canvas: Canvas, scale: float, title: Image.Image | None, until: int, clean: bool
+) -> list[tuple[Image.Image, str]]:
+    """What is written on the picture besides subtitles, with places for `overlay`. The title goes at frame `until`."""
+    title = title if until > 0 else None
+    y, label, label_y, clash = _arrange(shot, info, canvas, scale, title, clean)
+    signs = []
+    if label and title and clash:  # the labels come up to their place when the title is gone
+        below = y + title.height + 12
+        signs.append((label, f"28:{below}" if until >= shot.frames else f"28:'if(lt(n,{until}),{below},{label_y})'"))
+    elif label:
+        signs.append((label, f"28:{label_y}"))
+    if title:
+        while_there = "" if until >= shot.frames else f":enable='lt(n,{until})'"
+        signs.append((title, f"{(canvas.width - title.width) // 2}:{y}{while_there}"))
+    return signs
+
+
+def save_cover(spec: Spec, ratio: str, video: Path, at: float, out: Path, infos: dict[Path, MediaInfo]) -> None:
+    """The picture at `at` in a finished clip. The title belongs on it, also when it has left the screen by then."""
+    canvas = Canvas.of(ratio)
+    title = _title(spec, canvas)
+    if not title:
+        return grab_frame(video, at, out)
+    frame = math.floor(at * FPS + 1e-6)
+    grab_frame(video, frame / FPS, out)
+    if frame < _title_frames(spec):
+        return
+    for shot in spec.shots:
+        if frame < shot.frames:
+            break
+        frame -= shot.frames
+    y, label, label_y, clash = _arrange(shot, infos[shot.src], canvas, canvas.text_scale(spec.subtitle_size), title)
+    if label and clash:  # the labels are in the picture already
+        y = label_y + label.height + 12
+    with Image.open(out) as im:
+        cover = im.convert("RGB")
+    cover.paste(title, ((canvas.width - title.width) // 2, y), title)
+    cover.save(out, quality=95)
+
+
+def _hide(boxes: tuple[Box, ...], info: MediaInfo, name: str) -> str:
+    """Filters that turn boxes of the source into a few large squares of one colour each."""
+    steps, cell = [], min(info.width, info.height) / 12
+    for i, (x, y, w, h) in enumerate(boxes):
+        # Colours are stored for 2x2 pixels, so a box starts and ends at even ones. It may stick out of the picture.
+        left, top = x - x % 2, y - y % 2
+        width, height = (x + w - left + 1) // 2 * 2, (y + h - top + 1) // 2 * 2
+        size = max(cell, max(width, height) / 8)
+        across, down = max(1, round(width / size)), max(1, round(height / size))
+        inside = f"{min(width, info.width - left)}:{min(height, info.height - top)}:{left}:{top}"
+        steps.append(
+            f"split[{name}{i}][{name}{i}in];[{name}{i}in]crop={inside},scale={across}:{down}:flags=area,"
+            f"scale={width}:{height}:flags=neighbor[{name}{i}out];[{name}{i}][{name}{i}out]overlay={left}:{top}"
+        )
+    return ",".join(steps)
+
+
 PREROLL = (10.0, 120.0, 1200.0)  # seconds to start early. The later ones are for files that ffmpeg enters too late.
 
 
@@ -158,9 +260,19 @@ def _matrix(src: Path, info: MediaInfo) -> str:
     return "bt709" if info.height >= 720 else "bt601"
 
 
+def _colours(matrix: str) -> str:
+    """Options for `scale` that give every shot the same kind of colours, whatever its source has."""
+    return f"in_color_matrix={matrix}:out_color_matrix=bt709:out_range=tv,format=yuv420p,{BT709}"
+
+
 def follows(before: Shot, shot: Shot) -> bool:
     """Whether a shot goes on where the one before it stops in the source."""
-    return shot.src == before.src and abs(shot.start - before.start - before.duration) < 1 / FPS
+    return shot.src == before.src and abs(shot.start - before.until) < 1 / FPS
+
+
+def goes_on(before: Shot, shot: Shot) -> bool:
+    """Whether the sound goes on too. A shot that runs faster has none."""
+    return follows(before, shot) and before.speed == shot.speed == 1
 
 
 def close_gaps(spec: Spec) -> Spec:
@@ -171,21 +283,21 @@ def close_gaps(spec: Spec) -> Spec:
     shots: list[Shot] = []
     for shot in spec.shots:
         if shots and follows(shots[-1], shot):
-            shot = replace(shot, start=shots[-1].start + shots[-1].duration)
+            shot = replace(shot, start=shots[-1].until)
         shots.append(shot)
     return replace(spec, shots=tuple(shots))
 
 
 def _render_shot(
     shot: Shot, info: MediaInfo, matrix: str, canvas: Canvas, work: Path, name: str, scale: float, fades: list[str],
-    early: tuple[float, ...] = PREROLL,
+    signs: list[tuple[Image.Image, str]], early: tuple[float, ...] = PREROLL,
 ) -> Path:  # fmt: skip
     W, H = canvas.width, canvas.height
     dur = f"{shot.duration:.4f}"
     # Start early, on the frame grid: in footage with uneven frames, the sound may not start where the picture does.
     pre = math.floor(min(shot.start, early[0]) * FPS) / FPS
     inputs: list[str | Path] = read_from(shot.src, shot.start - pre)
-    end, last_try = pre + shot.duration + 0.2, len(early) == 1 or shot.start <= early[0]
+    end, last_try = pre + shot.duration * shot.pace + 0.2, len(early) == 1 or shot.start <= early[0]
     found, check = "", []
     if not last_try:  # a second output of one tiny picture, which stops ffmpeg if there is none at the cut
         found = ",split[main][found];[found]scale=2:2[found];[main]null"
@@ -199,12 +311,14 @@ def _render_shot(
         return count - 1
 
     look = "hue=s=0,eq=contrast=1.2:brightness=-0.02" if shot.bw else "null"
-    # Every shot gets the same kind of colours, whatever its source has.
-    colours = f"in_color_matrix={matrix}:out_color_matrix=bt709:out_range=tv,format=yuv420p,{BT709}"
-    look = f"flags=lanczos:{colours},setsar=1,{look}"
+    look = f"flags=lanczos:{_colours('bt709' if shot.hide else matrix)},setsar=1,{look}"
     graph = [f"color=c=black:s={W}x{H}:r={FPS}:d={dur}[bg]"]
+    # Of 30 pictures a second, only every fourth, for example.
+    faster = f"select='gt(n+1,selected_n*{shot.pace:.9f})',setpts=N/{FPS}/TB," if shot.speed != 1 else ""
+    hide = f",scale={_colours(matrix)},{_hide(shot.hide, info, 'hide')}" if shot.hide else ""
     base = (
-        f"[0:v:{info.stream}]{on_screen(pre, end, last_try)}{found},setpts=PTS-STARTPTS,{','.join(upright(info, work))}"
+        f"[0:v:{info.stream}]{on_screen(pre, end, last_try)}{found},setpts=PTS-STARTPTS,{faster}"
+        f"{','.join(upright(info, work))}{hide}"
     )
 
     # Two stacked panels make no sense in a wide frame, so split shots show the whole picture there.
@@ -220,6 +334,9 @@ def _render_shot(
             i = add_input("-loop", "1", "-framerate", str(FPS), "-t", dur, "-i", still)
             graph.append(f"{base}[c0]")
             screen_in = f"[{i}:v]"
+            if shot.hide:
+                graph.append(f"{screen_in}scale={_colours(matrix)},{_hide(shot.hide, info, 'still')}[s0]")
+                screen_in = "[s0]"
         for label, source, box, panel in (
             ("cam", "[c0]", shot.cam_crop, cam),
             ("scr", screen_in, shot.scr_crop, screen),
@@ -227,21 +344,20 @@ def _render_shot(
             x, y, w, h = aspect_crop(box, W, panel.height)
             graph.append(f"{source}crop={w}:{h}:{x}:{y},scale={W}:{panel.height}:{look}[{label}]")
         graph += [f"[bg][cam]overlay=0:{cam.y}[v0]", f"[v0][scr]overlay=0:{screen.y}[v1]"]
-        tag_y, outline = screen.y + 24, False
+        outline = False
     else:
         x, y, w, h = shown(shot, info, canvas)
         part = "" if (w, h) == (info.width, info.height) else f",crop={w}:{h}:{x}:{y}"
         w, h, top, bar, outline = canvas.fit(w, h, scale)
         graph.append(f"{base}{part},scale={w}:{h}:{look}[pic]")
         graph.append(f"[bg][pic]overlay={(W - w) // 2}:{top}[v1]")
-        tag_y = top + 24
 
     last = "v1"
-    if shot.context_tag:
-        path = work / f"{name}_tag.png"
-        overlay.tag(shot.context_tag, W - 56).save(path)
-        graph.append(f"[{last}][{add_input('-i', path)}:v]overlay=28:{tag_y}[tagged]")
-        last = "tagged"
+    for n, (image, place) in enumerate(signs):
+        path = work / f"{name}_sign{n}.png"
+        image.save(path)
+        graph.append(f"[{last}][{add_input('-i', path)}:v]overlay={place}[signed{n}]")
+        last = f"signed{n}"
     if shot.subs:
         i = add_input("-f", "concat", "-safe", "0", "-i", _subtitle_track(shot, W, bar, outline, work, name, scale))
         graph.append(f"[{last}][{i}:v]overlay=0:{bar.y}[subbed]")
@@ -272,7 +388,7 @@ def _render_shot(
     except SplitclipError as e:
         if last_try or isinstance(e, Cancelled):
             raise
-        return _render_shot(shot, info, matrix, canvas, work, name, scale, fades, early[1:])
+        return _render_shot(shot, info, matrix, canvas, work, name, scale, fades, signs, early[1:])
     return out
 
 
@@ -288,10 +404,35 @@ def _loudness_filter(listing: Path) -> str:
     keys |= {"measured_thresh": "input_thresh", "offset": "target_offset"}
     if not all(math.isfinite(float(measured[k])) for k in keys.values()):
         return "anull"
+    # loudnorm can leave a gap before the last 3 seconds, so the samples are numbered again.
     return (
         ":".join([LOUDNORM, *(f"{k}={measured[v]}" for k, v in keys.items())])
-        + ",aresample=48000,aformat=channel_layouts=stereo"
+        + ",aresample=48000,aformat=channel_layouts=stereo,asetpts=N/SR/TB"
     )
+
+
+def _fetch_song(music: Music, seconds: float, work: Path) -> None:
+    """Bring the part of the music that a clip needs into `work`. A little quieter: loud songs go over the limit."""
+    ffmpeg(
+        "-ss", f"{music.start:.3f}", "-i", music.src.resolve(), "-map", "0:a:0", "-t", f"{seconds + 1:.3f}",
+        "-af", "volume=0.5", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", work / SONG,
+    )  # fmt: skip
+
+
+def _under(seconds: float, loudness: float, work: Path) -> str:
+    """Filters that make the music as long as the clip and as loud as asked for."""
+    with wave.open(str(work / SONG)) as song:
+        length = song.getnframes()
+    used = f"atrim=end_sample={round(seconds * 48000)}"
+    if length < round(seconds * 48000):  # short fades, so that there is no click where it starts again
+        end = max(0.0, length / 48000 - 0.05)
+        used = f"afade=d=0.05,afade=t=out:st={end:.4f}:d=0.05,aloop=loop=-1:size={length},{used}"
+    cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-nostats", "-i", str(work / SONG)]
+    log = run([*cmd, "-af", f"{used},ebur128=framelog=quiet", "-f", "null", "-"]).stderr
+    found = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", log)[-1])
+    gain = loudness - (found if found > -70 else -14.0)  # nothing to measure in silence or a blink of music
+    away = min(1.5, seconds / 2)
+    return f"{used},volume={gain:.2f}dB,afade=d={away / 5:.3f},afade=t=out:st={seconds - away:.3f}:d={away:.3f}"
 
 
 def contact_sheet(video: Path, times: list[float], out: Path, tile: tuple[int, int]) -> None:
@@ -320,20 +461,23 @@ def _outputs(out_dir: Path, name: str) -> dict[str, Path]:
 
 
 def check_outputs(spec: Spec, out_dir: Path, name: str) -> None:
-    """Refuse to write over a source video, even through a link or another spelling of its path."""
-    sources = [src for src in dict.fromkeys(shot.src for shot in spec.shots) if src.exists()]
+    """Refuse to write over a source video or the music, even through a link or another spelling of its path."""
+    used = {shot.src: "source video" for shot in spec.shots} | ({spec.music.src: "music"} if spec.music else {})
     for out in (*_outputs(out_dir, name).values(), out_dir / f"{name}.clean.mp4"):
-        for src in sources:
-            if out.exists() and out.samefile(src):
+        for src, what in used.items():
+            if out.exists() and src.exists() and out.samefile(src):
                 raise SplitclipError(
-                    f"{out} would overwrite the source video {src}. "
-                    "Choose another output folder or change the spec's `id`."
+                    f"{out} would overwrite the {what} {src}. Choose another output folder or change the spec's `id`."
                 )
 
 
 def check_text(spec: Spec, ratio: str, infos: dict[Path, MediaInfo] | None = None) -> None:
-    """Find subtitles that are too long for the screen before rendering anything."""
+    """Find words that are too long for the screen before rendering anything."""
     canvas, problems = Canvas.of(ratio), []
+    try:
+        _title(spec, canvas)
+    except SplitclipError as e:
+        problems.append(f"spec: {e}")
     scale = canvas.text_scale(spec.subtitle_size)
     for i, shot in enumerate(spec.shots):
         for j, sub in enumerate(shot.subs):
@@ -364,7 +508,7 @@ def render(
     result.srt.write_text(srt.dump(srt.from_spec(spec)), encoding="utf-8")
     last = max(0.0, spec.duration - 0.1)
     cover_at = spec.duration / 2 if spec.cover_at is None else spec.cover_at
-    grab_frame(result.video, min(cover_at, last), result.cover)
+    save_cover(spec, ratio or spec.format, result.video, min(cover_at, last), result.cover, infos)
     contact_sheet(
         result.video,
         [spec.duration * f for f in (0.12, 0.38, 0.65, 0.88)],
@@ -377,16 +521,17 @@ def render(
 def render_clean(
     spec: Spec, out_dir: Path, log: Callable[[str], None] = lambda _: None, ratio: str = "", name: str = ""
 ) -> list[Path]:
-    """The same clip without words in the picture, and a subtitle file for each language.
+    """The same clip without words and music, and a subtitle file for each language.
 
     Jianying, CapCut, Premiere and others can import these, so people can go on editing there.
     """
-    canvas, name, spec = Canvas.of(ratio or spec.format), name or spec.id, close_gaps(spec)
+    canvas, name = Canvas.of(ratio or spec.format), name or spec.id
     check_outputs(spec, out_dir, name)
+    spec = replace(close_gaps(spec), title="", music=None)
     infos = check_sources(spec, probe)
     out_dir.mkdir(parents=True, exist_ok=True)
     video = out_dir / f"{name}.clean.mp4"
-    _join(replace(spec, shots=tuple(replace(shot, subs=()) for shot in spec.shots)), infos, canvas, video, log)
+    _join(replace(spec, shots=tuple(replace(shot, subs=()) for shot in spec.shots)), infos, canvas, video, log, True)
     files, cues = [video], srt.from_spec(spec)
     for n, end in enumerate(("main", "second")):
         if lines := [srt.Cue(c.start, c.end, (c.lines[n],)) for c in cues if len(c.lines) > n]:
@@ -395,27 +540,42 @@ def render_clean(
     return files
 
 
-def _join(spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path, log: Callable[[str], None]) -> None:
+def _join(
+    spec: Spec, infos: dict[Path, MediaInfo], canvas: Canvas, video: Path, log: Callable[[str], None],
+    clean: bool = False,
+) -> None:  # fmt: skip
     with tempfile.TemporaryDirectory(prefix="splitclip-") as tmp:
         work = Path(tmp)
         names, matrix = [], {src: _matrix(src, info) for src, info in infos.items()}
         scale, shots = canvas.text_scale(spec.subtitle_size), spec.shots
+        title, until = _title(spec, canvas), _title_frames(spec)
+        if spec.music:
+            _fetch_song(spec.music, spec.duration, work)
         for i, shot in enumerate(shots):
             log(f"[{i + 1}/{len(shots)}] {shot.sid} ({shot.duration:.2f}s)")
             fades = []  # They hide clicks at the cuts. Where the sound goes on, they would be a dip.
-            if i == 0 or not follows(shots[i - 1], shot):
+            if i == 0 or not goes_on(shots[i - 1], shot):
                 fades.append("afade=t=in:d=0.02")
-            if i == len(shots) - 1 or not follows(shot, shots[i + 1]):
+            if i == len(shots) - 1 or not goes_on(shot, shots[i + 1]):
                 fades.append(f"afade=t=out:st={max(0.0, shot.duration - 0.025):.4f}:d=0.025")
+            if shot.speed != 1:
+                fades = ["volume=0"]
             info, look = infos[shot.src], matrix[shot.src]
-            names.append(_render_shot(shot, info, look, canvas, work, f"{i:03d}", scale, fades).name)
+            signs = _signs(shot, info, canvas, scale, title, until, clean)
+            until -= shot.frames
+            names.append(_render_shot(shot, info, look, canvas, work, f"{i:03d}", scale, fades, signs).name)
         listing = work / "concat.txt"
         listing.write_text("".join(f"file '{n}'\n" for n in names), encoding="utf-8")
         log("joining shots")
+        sound = ["-af", _loudness_filter(listing)]
+        if spec.music:
+            loudness = ALONE if sound[1] == "anull" else MUSIC[spec.music.level]
+            mix = f"[0:a]{sound[1]}[a];[1:a]{_under(spec.duration, loudness, work)}[b]"
+            mix += f";[a][b]amix=inputs=2:duration=first:normalize=0,{LIMITER}[mix]"
+            sound = ["-i", work / SONG, "-filter_complex", mix, "-map", "0:v", "-map", "[mix]"]
         part = video.with_name(f".{video.stem}.part.mp4")  # a failed render must not damage an earlier one
         ffmpeg(
-            "-f", "concat", "-safe", "0", "-i", listing,
-            "-af", _loudness_filter(listing),
+            "-f", "concat", "-safe", "0", "-i", listing, *sound,
             "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", part,
         )  # fmt: skip
         part.replace(video)

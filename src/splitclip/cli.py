@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import re
+import shutil
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, is_dataclass
@@ -184,9 +185,13 @@ def _open_brief(given: Path) -> str:
     for project in studio.projects():
         if studio.load(project["id"]).get("made_from") == made_from:
             return project["id"]
-    name = studio.new_folder(folder.resolve().name)
     title = f"{named} ({video.name})" if named else video.name
-    return studio.create(name, video, title, made_from=made_from, **fields)["id"]
+    new = studio.new_folder(folder.resolve().name)
+    try:
+        return studio.create(new, video, title, made_from=made_from, **fields)["id"]
+    except BaseException:
+        shutil.rmtree(new, ignore_errors=True)
+        raise
 
 
 def _port(text: str) -> int:

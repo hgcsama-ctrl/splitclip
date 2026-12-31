@@ -81,7 +81,7 @@ def from_spec(spec: Spec) -> list[Cue]:
     cues: list[Cue] = []
     offset = 0.0
     for before, shot in zip([None, *spec.shots], spec.shots, strict=False):
-        goes_on = before and before.src == shot.src and abs(before.start + before.duration - shot.start) < 1 / FPS
+        goes_on = before and before.src == shot.src and abs(before.until - shot.start) < 1 / FPS
         last = cues[-1] if cues and goes_on else None
         for s in shot.subs:
             lines = [speaker_prefix(s.speaker, s.text) + s.text]

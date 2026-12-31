@@ -11,7 +11,7 @@ from splitclip import __version__
 from splitclip.demo import SPEC
 from splitclip.formats import CHOICES
 from splitclip.media import MediaInfo
-from splitclip.spec import SpecError, check_sources, load_spec, parse_spec
+from splitclip.spec import Music, SpecError, check_sources, load_spec, parse_spec
 
 SCHEMA = json.loads((Path(__file__).parent.parent / "docs/spec.schema.json").read_text(encoding="utf-8"))
 
@@ -45,6 +45,32 @@ def test_one_part_of_the_picture_needs_its_box():
     assert "`pic_crop` must be" in problems(minimal(layout="crop"))
     with pytest.raises(SpecError, match="`pic_crop` .* does not fit"):
         check_sources(parse_spec(spec), lambda _: MediaInfo(300, 400, 9.0, True))
+
+
+def test_what_a_clip_can_have_besides():
+    plain = parse_spec(minimal())
+    assert (plain.title, plain.music, plain.shots[0].speed, plain.shots[0].hide) == ("", None, 1, ())
+    data = minimal(speed=4) | {"title": " Big  words \n\n here", "title_until": 9, "hide": [[1, 2, 30, 40]]}
+    data["music"] = {"src": "song.mp3", "start": 5, "level": "normal"}
+    data["shots"] += [{"start": 1, "end": 3, "layout": "fit", "hide": []}]
+    Draft202012Validator(SCHEMA).validate(data)
+    spec = parse_spec(data, Path("/clips"))
+    assert (spec.title, spec.title_until, spec.music) == (
+        "Big words\nhere",
+        9,
+        Music(Path("/clips/song.mp3"), 5, "normal"),
+    )
+    assert [shot.hide for shot in spec.shots] == [((1, 2, 30, 40),), ()]
+    assert [shot.duration for shot in spec.shots] == [0.5, 2] and spec.silent() == [(0, 0.5)]
+    with pytest.raises(SpecError, match=r"shots\[0\]: `hide` \[1, 2, 30, 40\] does not fit.*\n.*file not found"):
+        check_sources(spec, lambda _: MediaInfo(20, 400, 9.0, True))
+
+
+def test_a_shot_that_runs_faster_ends_where_it_should():
+    """It lasts whole frames too, and at 30 times the speed half a frame would be half a second of the source."""
+    for speed, end in ((30, 100.4), (7, 60.123), (1.5, 11.01), (30, 10.2)):
+        shot = parse_spec(minimal(start=10, end=end, speed=speed)).shots[0]
+        assert shot.until == end and shot.start + shot.duration * shot.pace == pytest.approx(end)
 
 
 def test_zh_and_en_are_aliases():
@@ -82,6 +108,19 @@ def test_all_problems_are_reported_at_once():
         (minimal(end=200), "over the 90s limit"),
         ({**minimal(), "cover_at": 2}, "`cover_at`"),
         (minimal(subs=[{"start": 0, "end": 1, "text": " "}]), "`text` is required"),
+        (minimal(speed=0.5), "shots[0]: `speed` must be a number from 1 to 30"),
+        (minimal(speed="4"), "`speed` must be"),
+        (minimal(speed=4, subs=[{"start": 0.6, "end": 1, "text": "a"}]), "only 0.50s long"),
+        ({**minimal(), "title": "a\nb\nc\nd"}, "`title` can have at most 3 rows (got 4)"),
+        ({**minimal(), "title": ["a"]}, "`title` must be text"),
+        ({**minimal(), "title_until": -1}, "`title_until`"),
+        ({**minimal(), "hide": [[1, 2, 3]]}, "spec: `hide[0]` must be [x, y, width, height]"),
+        (minimal(hide=[1, 2, 30, 40]), "shots[0]: `hide` must be a list of at most 10 boxes, such as [["),
+        ({**minimal(), "hide": [[0, 0, 99, 99]] * 11}, "at most 10 boxes"),
+        ({**minimal(), "music": "song.mp3"}, 'music: must be an object like {"src": "song.mp3"}'),
+        ({**minimal(), "music": {"level": "loud", "volume": 3}}, "unknown field `volume`"),
+        ({**minimal(), "music": {"level": "loud"}}, "music: `src` is required"),
+        ({**minimal(), "music": {"src": "a.mp3", "level": "loud"}}, "`level` must be one of soft, normal"),
         (minimal(subs=[{"start": 5, "end": 6, "text": "a"}]), "count from the shot start"),
         (
             minimal(subs=[{"start": 0, "end": 1, "text": "a"}, {"start": 0.5, "end": 2, "text": "b"}]),
@@ -120,8 +159,9 @@ def test_versions_agree():
         assert json.loads((root / name).read_text(encoding="utf-8"))["version"] == __version__
     # Agents and the Orca plugin ask for the newest minor version, so they never meet an unknown command.
     minor = __version__.rpartition(".")[0]
-    for name in ("skills/splitclip/SKILL.md", "integrations/orca/worker.ts"):
-        assert f"splitclip[all]>={minor}" in (root / name).read_text(encoding="utf-8")
+    for name, times in (("skills/splitclip/SKILL.md", 3), ("integrations/orca/worker.ts", 1)):
+        text = (root / name).read_text(encoding="utf-8")
+        assert re.findall(r"(?:>=|older than )([\d.]+\d)", text) == [minor] * times, name
 
 
 def test_plugin_listing_fits_the_openai_directory():

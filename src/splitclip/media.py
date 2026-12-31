@@ -138,11 +138,22 @@ def ffmpeg(*args: str | Path, cwd: Path | None = None) -> None:
     run([require("ffmpeg"), "-nostdin", "-y", "-loglevel", "error", *map(str, args)], cwd)
 
 
+def _last_time(log: str) -> float:
+    times = re.findall(r"time=(\d+):(\d+):([\d.]+)", log)
+    return int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
+
+
 def _measure(path: Path) -> float:
     """The length of a file whose header doesn't say, such as a recording made by a browser."""
     cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path.resolve()), "-c", "copy", "-f", "null", "-"]
-    times = re.findall(r"time=(\d+):(\d+):([\d.]+)", run(cmd).stderr)
-    return int(times[-1][0]) * 3600 + int(times[-1][1]) * 60 + float(times[-1][2]) if times else 0.0
+    return _last_time(run(cmd).stderr)
+
+
+def sound_length(path: Path) -> float:
+    """Seconds of sound in a file such as a song, or 0. Read to its end, because the header of an .mp3 may guess."""
+    cmd = [require("ffmpeg"), "-nostdin", "-hide_banner", "-i", str(path.resolve()), "-map", "0:a:0"]
+    said = run([*cmd, "-c", "copy", "-f", "null", "-"], check=False).stderr
+    return _last_time(said)
 
 
 def _info(

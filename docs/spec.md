@@ -44,7 +44,15 @@ One clip can mix three layouts:
 | `format` | no | Shape of the clip: a ratio or a platform from the table below. Default: `9:16`. `render --for` overrides it. |
 | `subtitle_size` | no | How big the subtitles are: `normal`, `large` or `huge`. Default: `normal`. Long ones still shrink until they fit. In `16:9` all three are a quarter bigger, for phones held upright. |
 | `cover_at` | no | Time in the finished clip to use for the cover. Default: the middle. |
-| `max_duration` | no | Longest clip allowed. Default: 90. |
+| `max_duration` | no | Longest clip allowed, counted when it is finished. Default: 90. |
+| `title` | no | Big words over the start of the clip and on the cover. `\n` starts a new row, otherwise long ones are split for you. At most 3 rows. |
+| `title_until` | no | How many seconds of the clip the title stays. Default: 4. With `0` it is only on the cover. |
+| `music` | no | Music under the voice, see [below](#music). |
+| `hide` | no | List of up to 10 boxes that nobody may read, such as `[[1500, 0, 420, 1080]]` for a chat. They become a few squares of colour, in every shape and on the cover. A box is at least 16x16. |
+
+`render --clean` leaves out the subtitles, the title, the mark on faster shots and the music. Speed and hidden boxes stay.
+
+Hidden boxes stay where they are for the whole shot, so make them clearly larger than the lines of a chat are at one moment. Look at the finished clip: if the chat or the address moves, end the shot there and give the next one its own `hide`. They belong to the source, so in `split` they show in both panels: a box over the camera window hides the face at the top too.
 
 ## Formats
 
@@ -73,6 +81,8 @@ In `16:9` every shot shows the whole picture with subtitles on top of it, becaus
 | `scr_still_at` | no | `split` only. Show a still from this source time in the bottom panel. |
 | `context_tag` | no | Small dark label on the picture. |
 | `bw` | no | `true` for black and white. |
+| `speed` | no | How many times faster the picture runs, from 1 to 30. Above 1 the shot is silent and gets a small mark such as `×4`. Good for waiting. |
+| `hide` | no | Takes the place of the top-level `hide` in this shot. `[]` hides nothing. |
 | `subs` | no | List of subtitles. |
 
 `cam_crop` and `scr_crop` are trimmed to the shape of their panel. In `9:16` that is 1080x856 on top and 1080x884 at the bottom. Most of the vertical trim comes off the bottom of the box, because faces usually sit near the top.
@@ -87,7 +97,7 @@ Each shot has its own layout and boxes. To change them in the middle of a senten
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `start`, `end` | yes | Times **from the start of the shot**, not of the source. |
+| `start`, `end` | yes | Times **from the start of the shot**, not of the source. In a shot with `speed` they count seconds of the finished clip, as everywhere. |
 | `text` | yes | Main line. `zh` also works. |
 | `translation` | no | Smaller second line. `en` also works. |
 | `speaker` | no | Name shown before the text. |
@@ -95,6 +105,22 @@ Each shot has its own layout and boxes. To change them in the middle of a senten
 | `emphasis` | no | `normal` (white), `gold` or `red`. |
 
 Subtitles in one shot can't overlap. One that runs past the end of the shot is cut off there. A word wider than the picture, such as a long scream or link, gets smaller first and then breaks between its letters. Text too long to stay readable stops the render with an error.
+
+## Music
+
+```json
+"music": { "src": "song.mp3", "start": 12.5, "level": "soft" }
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `src` | yes | Any file with sound, relative to the spec file. |
+| `start` | no | Second of the music to begin with. Default: 0. |
+| `level` | no | `soft` (default) or `normal`, which is louder. |
+
+The part that is used is measured first, so quiet and loud songs end up equally loud: about -27 LUFS for `soft` and -22 for `normal`, under a voice at about -15. In a clip without any sound the music gets about -18. It starts again when it is too short, and fades in and out.
+
+Only use music you have the right to use. Many apps can also add music from their own library when you post.
 
 ## Fonts
 
@@ -107,6 +133,10 @@ export SPLITCLIP_FONT="/path/to/font.ttf"
 ```
 
 For the third face in a collection, use `/path/to/collection.ttc#2`.
+
+## Checking a finished clip
+
+`splitclip audit clip.mp4` sees only the video. It reports a long shot with `speed` as silence, because it can't know that the silence is wanted. `cut` and the editor do know.
 
 ## Exit codes
 
